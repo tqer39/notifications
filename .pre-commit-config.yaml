@@ -32,7 +32,7 @@ repos:
     hooks:
       - id: cspell
         # dev-standards の生成物と gitignore の入力だけを除外する。手書きの正本は検査する
-        exclude: ^(\.codex/hooks\.json|\.github/workflows/dev-standards(-version-lag)?\.yml|\.standards/(rules\.md|state\.json|gitignore\.local|vendor/gitignore/.*\.txt))$
+        exclude: ^(\.codex/hooks\.json|\.github/workflows/dev-standards(-version-lag)?\.yml|\.standards/(state\.json|gitignore\.local|vendor/gitignore/.*\.txt))$
 
   # see: https://github.com/DavidAnson/markdownlint/blob/main/doc/Rules.md
   - repo: https://github.com/DavidAnson/markdownlint-cli2
