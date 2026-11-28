@@ -67,7 +67,8 @@
 
    - ブラウザで認証フローに従う
    - Gmail のメッセージの読み取りと変更権限を許可
-   - 表示された認証コードを入力
+   - 許可すると、ブラウザが `localhost` に自動でリダイレクトされ、スクリプトが完了する。認可コードの入力は不要
+   - 認証情報は `token.pickle` に保存される。トークンは画面に表示されない
 
 4. **トークンの権限を確認**
 
@@ -84,11 +85,17 @@
 
 5. **GitHub Secrets に追加**
 
-   セットアップスクリプトが出力した base64 エンコードされたトークンをコピーして:
-   - GitHub リポジトリの Settings > Secrets and variables > Actions に移動
-   - 「New repository secret」をクリック
-   - Name: `GOOGLE_OAUTH_TOKEN`
-   - Value: コピーしたトークンを貼り付け
+   `token.pickle` を `GOOGLE_OAUTH_TOKEN` として登録する。トークンのコピーと貼り付けは不要:
+
+   ```bash
+   # macOS
+   base64 -i token.pickle | gh secret set GOOGLE_OAUTH_TOKEN -R tqer39/notifications
+
+   # Linux
+   base64 token.pickle | gh secret set GOOGLE_OAUTH_TOKEN -R tqer39/notifications
+   ```
+
+   `token.pickle` にはリフレッシュトークンとクライアントシークレットが含まれる。共有やコミットをしないこと。
 
    **注意**: このトークンはメールの読み取りと既読設定の権限を持ちます。ワークフローが正常に動作するために必要です。
 

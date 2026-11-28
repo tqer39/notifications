@@ -105,6 +105,8 @@
     "Docstrings",
     "dataclass",
     "codexcli",
-    "GOBIN"
+    "GOBIN",
+    "PKCE",
+    "googleusercontent"
   ]
 }
