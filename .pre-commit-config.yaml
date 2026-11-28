@@ -2,9 +2,6 @@
 # See https://pre-commit.com for more information
 # See https://pre-commit.com/hooks.html for more hooks
 
-# dev-standards が生成して照合するファイル。フックが書き換えると dev-standards check が失敗する。
-exclude: ^(\.standards/|\.codex/hooks\.json$|\.github/workflows/dev-standards(-version-lag)?\.yml$|\.editorconfig$|\.gitattributes$|\.gitignore$|AGENTS\.md$|mise\.toml$)
-
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
@@ -20,7 +17,10 @@ repos:
       - id: end-of-file-fixer
       - id: mixed-line-ending
         args: ['--fix=lf']
+        # gitignore.io の入力は行末の CR を含むパターンを持ち、書き換えると dev-standards check が失敗する
+        exclude: ^(\.gitignore|\.standards/vendor/gitignore/.*\.txt)$
       - id: trailing-whitespace
+        exclude: ^(\.gitignore|\.standards/vendor/gitignore/.*\.txt)$
 
   - repo: https://github.com/adrienverge/yamllint
     rev: v1.38.0
@@ -31,6 +31,8 @@ repos:
     rev: v9.8.0
     hooks:
       - id: cspell
+        # dev-standards の生成物と gitignore の入力だけを除外する。手書きの正本は検査する
+        exclude: ^(\.codex/hooks\.json|\.github/workflows/dev-standards(-version-lag)?\.yml|\.standards/(rules\.md|state\.json|gitignore\.local|vendor/gitignore/.*\.txt))$
 
   # see: https://github.com/DavidAnson/markdownlint/blob/main/doc/Rules.md
   - repo: https://github.com/DavidAnson/markdownlint-cli2
@@ -38,6 +40,8 @@ repos:
     hooks:
       - id: markdownlint-cli2
         args: ['--fix']
+        # 生成物を --fix が書き換えると dev-standards check が失敗する
+        exclude: ^AGENTS\.md$
 
   - repo: local
     hooks:
@@ -68,6 +72,8 @@ repos:
         name: Format GitHub Actions workflow files
         types:
           - yaml
+        # dev-standards が JSON 形式で生成する宣言を整形し直さない
+        exclude: ^\.standards/repository\.yml$
 
   - repo: https://github.com/rhysd/actionlint
     rev: v1.7.12

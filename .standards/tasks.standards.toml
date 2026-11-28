@@ -1,4 +1,5 @@
 [bootstrap]
+depends = ["project:bootstrap"]
 run = "uv sync --locked --project ."
 
 [lint]

@@ -103,6 +103,8 @@
     "Rlbn",
     "conftest",
     "Docstrings",
-    "dataclass"
+    "dataclass",
+    "codexcli",
+    "GOBIN"
   ]
 }

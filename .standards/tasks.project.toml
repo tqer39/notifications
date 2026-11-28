@@ -3,3 +3,9 @@
 ["project:lint"]
 description = "共通の lint に含まれない mypy の型検査"
 run = "uv run --locked --project . mypy ."
+
+# .standards/cache は Git 管理外。新規 checkout でも standards:* と hooks が動くよう、採用版の CLI を配置する。
+["project:bootstrap"]
+description = "ロックに記録した版の dev-standards CLI を .standards/cache に配置"
+run = """{% set lock = read_json(path='.standards/lock.json') %}{% if lock.version is matching(pat="^[0-9]+[.][0-9]+[.][0-9]+$") %}GOBIN="$PWD/.standards/cache" mise exec go@1.27.4 -- go install github.com/tqer39/dev-standards/cmd/dev-standards@v{{ lock.version }}{% else %}exit 2{% endif %}"""
+run_windows = """{% set lock = read_json(path='.standards/lock.json') %}{% if lock.version is matching(pat="^[0-9]+[.][0-9]+[.][0-9]+$") %}set "GOBIN=%CD%\\.standards\\cache" && mise exec go@1.27.4 -- go install github.com/tqer39/dev-standards/cmd/dev-standards@v{{ lock.version }}{% else %}exit 2{% endif %}"""
