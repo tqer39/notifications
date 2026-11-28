@@ -77,7 +77,7 @@ make help
 
 ```bash
 # 依存関係インストール
-uv sync --frozen --all-extras
+uv sync --frozen
 
 # テスト実行
 uv run pytest -v --cov=src

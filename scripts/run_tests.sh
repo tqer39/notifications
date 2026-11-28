@@ -18,7 +18,7 @@ echo "✅ 環境変数ファイル確認完了"
 
 # 依存関係のインストール
 echo "📦 依存関係をインストール中..."
-uv sync --frozen --all-extras
+uv sync --frozen
 
 # 静的解析
 echo "🔍 静的解析実行中..."
