@@ -42,7 +42,7 @@ uv run python scripts/test_local.py
 1. **依存関係のインストール**
 
    ```bash
-   uv sync --frozen --all-extras
+   uv sync --frozen
    ```
 
 2. **環境変数ファイルの準備**
@@ -132,7 +132,7 @@ cp .env.example .env.test
 
 ```bash
 # 依存関係を再インストール
-uv sync --frozen --all-extras
+uv sync --frozen
 ```
 
 #### 3. 型チェックエラー

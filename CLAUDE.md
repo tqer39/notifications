@@ -79,7 +79,7 @@ make help
 
 ```bash
 # Install dependencies
-uv sync --frozen --all-extras
+uv sync --frozen
 
 # Run tests
 uv run pytest -v --cov=src

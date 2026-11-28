@@ -12,7 +12,7 @@ help: ## このヘルプメッセージを表示
 # セットアップ
 setup: ## 開発環境をセットアップ
 	@echo "🔧 開発環境をセットアップ中..."
-	uv sync --frozen --all-extras
+	uv sync --frozen
 	@echo "📝 pre-commit フックをインストール中..."
 	uv run pre-commit install
 	@echo "📋 環境変数ファイルをチェック中..."
@@ -38,7 +38,7 @@ setup-oauth: ## Google認証情報(token.pickle)を発行 - 引数: OAUTH_JSON=<
 
 install: ## 依存関係をインストール
 	@echo "📦 依存関係をインストール中..."
-	uv sync --frozen --all-extras
+	uv sync --frozen
 
 # テスト関連
 test: ## ユニットテストを実行

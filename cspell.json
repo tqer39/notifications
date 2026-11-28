@@ -104,6 +104,8 @@
     "conftest",
     "Docstrings",
     "dataclass",
+    "codexcli",
+    "GOBIN",
     "PKCE",
     "googleusercontent"
   ]

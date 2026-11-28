@@ -44,7 +44,7 @@ uv run python scripts/test_local.py
 1. **Install Dependencies**
 
    ```bash
-   uv sync --frozen --all-extras
+   uv sync --frozen
    ```
 
 2. **Environment Variables Setup**
@@ -134,7 +134,7 @@ cp .env.example .env.test
 
 ```bash
 # Reinstall dependencies
-uv sync --frozen --all-extras
+uv sync --frozen
 ```
 
 #### 3. Type Check Errors
