@@ -103,7 +103,8 @@ ignore_errors = true
 minversion = "8.0"
 testpaths = ["tests"]
 pythonpath = ["."]
-addopts = "-ra -q --strict-markers --cov=src --cov-report=term-missing"
+# scripts/test_local.py は手動実行用。mise run test の `pytest .` に収集させない。
+addopts = "-ra -q --strict-markers --cov=src --cov-report=term-missing --ignore=scripts"
 
 [tool.coverage.run]
 branch = true

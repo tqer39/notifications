@@ -113,6 +113,19 @@ make all-tests
 make dev
 ```
 
+### 共通の開発ルール
+
+このリポジトリは [tqer39/dev-standards](https://github.com/tqer39/dev-standards) を採用しています。
+先に [mise](https://mise.jdx.dev/) を導入し、`mise.toml` の内容を確認してから実行します。
+
+```bash
+mise trust
+mise run bootstrap
+mise run check
+```
+
+`mise.toml` や `.gitignore` などの生成物は `.standards/` の正本から生成します。直接編集しません。
+
 ### ローカルテスト
 
 詳細なテスト手順については、[TESTING.ja.md](TESTING.ja.md) を参照してください。

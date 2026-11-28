@@ -1,0 +1,5 @@
+# リポジトリ固有のタスク。共通の予約名は定義しない。
+
+["project:lint"]
+description = "共通の lint に含まれない mypy の型検査"
+run = "uv run --locked --project . mypy ."

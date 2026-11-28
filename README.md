@@ -140,6 +140,19 @@ make all-tests
 make dev
 ```
 
+### Shared Development Standards
+
+This repository adopts [tqer39/dev-standards](https://github.com/tqer39/dev-standards).
+Install [mise](https://mise.jdx.dev/) first, review `mise.toml`, and then run:
+
+```bash
+mise trust
+mise run bootstrap
+mise run check
+```
+
+Generated files such as `mise.toml` and `.gitignore` are managed from `.standards/`. Do not edit them directly.
+
 ### Project Structure
 
 ```
