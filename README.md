@@ -74,7 +74,8 @@ A GitHub Actions workflow that monitors Gmail for specific labeled emails and se
 
    - Follow the authorization flow in your browser
    - Grant permissions for reading and modifying Gmail messages
-   - Enter the authorization code when prompted
+   - After you approve, the browser is redirected to `localhost` and the script finishes on its own. There is no authorization code to enter
+   - The credentials are saved to `token.pickle`. The token is not printed
 
 4. **Verify Token Permissions**
 
@@ -91,10 +92,17 @@ A GitHub Actions workflow that monitors Gmail for specific labeled emails and se
 
 5. **Add Token to GitHub Secrets**
 
-   The setup script will output a base64 encoded token. Copy this entire token and:
-   - Go to your GitHub repository Settings > Secrets and variables > Actions
-   - Create a new secret named `GOOGLE_OAUTH_TOKEN`
-   - Paste the token value
+   Register `token.pickle` as the `GOOGLE_OAUTH_TOKEN` secret. There is no token to copy and paste:
+
+   ```bash
+   # macOS
+   base64 -i token.pickle | gh secret set GOOGLE_OAUTH_TOKEN -R tqer39/notifications
+
+   # Linux
+   base64 token.pickle | gh secret set GOOGLE_OAUTH_TOKEN -R tqer39/notifications
+   ```
+
+   `token.pickle` contains the refresh token and the client secret. Do not share or commit it.
 
    **Note**: The token allows reading emails and marking them as read. This is required for the workflow to function properly.
 

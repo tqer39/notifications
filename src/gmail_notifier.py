@@ -9,7 +9,7 @@ from typing import Any
 import requests
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
-from google_auth_oauthlib.flow import Flow
+from google_auth_oauthlib.flow import InstalledAppFlow
 from googleapiclient.discovery import build
 
 from .config import AppConfig
@@ -89,17 +89,20 @@ class GmailNotifier:
 					with open(oauth_credentials_json) as f:
 						creds_info = json.load(f)
 
-				flow = Flow.from_client_config(creds_info, scopes)
-				flow.redirect_uri = 'urn:ietf:wg:oauth:2.0:oob'  # For desktop apps
+				# from_client_config passes autogenerate_code_verifier=None unless set, which disables PKCE.
+				flow = InstalledAppFlow.from_client_config(creds_info, scopes, autogenerate_code_verifier=True)
 
-				# Get authorization URL with offline access to get refresh token
-				auth_url, _ = flow.authorization_url(prompt='consent', access_type='offline')
-				print(f'Please visit this URL to authorize the application: {auth_url}')
-
-				# Get authorization code from user
-				auth_code = input('Enter the authorization code: ')
-				flow.fetch_token(code=auth_code)
+				# OOB (urn:ietf:wg:oauth:2.0:oob) is blocked by Google, so use the loopback redirect flow.
+				# access_type='offline' + prompt='consent' is required to always get a refresh token.
+				flow.run_local_server(port=0, prompt='consent', access_type='offline')
 				creds = flow.credentials
+
+				# Without a refresh token the saved credentials cannot be renewed, so do not save them.
+				if not creds.refresh_token:
+					raise ValueError(
+						'No refresh_token was returned. Remove the app access at '
+						'https://myaccount.google.com/permissions and authorize again.'
+					)
 
 			# Save the credentials for the next run
 			with open(token_file, 'wb') as token:
