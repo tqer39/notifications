@@ -148,14 +148,11 @@ Install [mise](https://mise.jdx.dev/) first, review `mise.toml`, and then run:
 ```bash
 mise trust
 mise run bootstrap
-mise run lint
-mise run format:check
-mise run test
-mise run build
+mise run check
 ```
 
-`mise run check` also runs the dev-standards configuration check. It needs the CLI that dev-standards
-onboarding caches in `.standards/cache/`, which is not tracked. CI runs the same check with the pinned CLI.
+`mise run bootstrap` also installs the dev-standards CLI recorded in `.standards/lock.json` into the untracked
+`.standards/cache/`. The `standards:*` tasks and agent hooks use that CLI.
 
 Generated files such as `mise.toml` and `.gitignore` are managed from `.standards/`. Do not edit them directly.
 
