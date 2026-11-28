@@ -2,11 +2,111 @@
 
 import base64
 import json
+import pickle
 from unittest.mock import Mock, patch
 
+import pytest
 import responses
+from google.auth.exceptions import RefreshError
+from google.oauth2.credentials import Credentials
 
 from src.gmail_notifier import GmailNotifier, LineNotifier, SlackNotifier
+from tests.conftest import OAUTH_CLIENT_CONFIG, OAUTH_SCOPES, make_credentials
+
+
+def encode_credentials(creds: Credentials) -> str:
+	"""Encode credentials the same way as GOOGLE_OAUTH_TOKEN."""
+	return base64.b64encode(pickle.dumps(creds)).decode('utf-8')
+
+
+@patch('src.gmail_notifier.build')
+class TestGmailNotifierOAuth:
+	"""Tests for GmailNotifier OAuth handling."""
+
+	def test_valid_token_is_used_without_refresh(self, mock_build, fake_oauth_flow):
+		"""Test that a valid token is used as is."""
+		with patch.object(Credentials, 'refresh') as mock_refresh:
+			notifier = GmailNotifier(oauth_token=encode_credentials(make_credentials()))
+
+		mock_refresh.assert_not_called()
+		assert notifier.credentials.refresh_token == 'test-refresh-token'
+		assert notifier.credentials.scopes == OAUTH_SCOPES
+		assert fake_oauth_flow['calls'] == []
+
+	def test_expired_token_is_refreshed(self, mock_build, fake_oauth_flow):
+		"""Test that an expired token is refreshed."""
+		with patch.object(Credentials, 'refresh') as mock_refresh:
+			GmailNotifier(oauth_token=encode_credentials(make_credentials(expired=True)))
+
+		mock_refresh.assert_called_once()
+		assert fake_oauth_flow['calls'] == []
+
+	def test_invalid_grant_fails_without_interactive_flow(self, mock_build, fake_oauth_flow):
+		"""Test that invalid_grant fails and never falls back to the browser flow."""
+		error = RefreshError('invalid_grant: Bad Request', {'error': 'invalid_grant'})
+
+		with (
+			patch.object(Credentials, 'refresh', side_effect=error),
+			patch('builtins.input') as mock_input,
+			pytest.raises(ValueError, match='invalid_grant.*Please regenerate GOOGLE_OAUTH_TOKEN'),
+		):
+			GmailNotifier(
+				oauth_credentials_json=json.dumps(OAUTH_CLIENT_CONFIG),
+				oauth_token=encode_credentials(make_credentials(expired=True)),
+			)
+
+		mock_input.assert_not_called()
+		assert fake_oauth_flow['calls'] == []
+		mock_build.assert_not_called()
+
+	def test_expired_token_without_refresh_token_fails(self, mock_build, fake_oauth_flow):
+		"""Test that an expired token without refresh_token fails."""
+		token = encode_credentials(make_credentials(refresh_token=None, expired=True))
+
+		with pytest.raises(ValueError, match='No refresh_token available'):
+			GmailNotifier(oauth_token=token)
+
+		assert fake_oauth_flow['calls'] == []
+
+	def test_missing_token_does_not_start_interactive_flow(self, mock_build, fake_oauth_flow, tmp_path):
+		"""Test that CI without GOOGLE_OAUTH_TOKEN fails before any interactive API."""
+		with (
+			patch('builtins.input') as mock_input,
+			pytest.raises(ValueError, match='oauth_credentials_json is required'),
+		):
+			GmailNotifier(oauth_credentials_json=None, token_file=str(tmp_path / 'token.pickle'), oauth_token=None)
+
+		mock_input.assert_not_called()
+		assert fake_oauth_flow['calls'] == []
+
+	def test_local_flow_uses_loopback_with_offline_consent_and_pkce(self, mock_build, fake_oauth_flow, tmp_path):
+		"""Test that the local flow asks for offline access, consent and PKCE, then saves the token."""
+		token_file = tmp_path / 'token.pickle'
+
+		GmailNotifier(oauth_credentials_json=json.dumps(OAUTH_CLIENT_CONFIG), token_file=str(token_file))
+
+		assert fake_oauth_flow['calls'] == [{'port': 0, 'prompt': 'consent', 'access_type': 'offline'}]
+		auth_url = fake_oauth_flow['auth_urls'][0]
+		assert 'code_challenge_method=S256' in auth_url
+		assert 'oob' not in auth_url
+		saved = pickle.loads(token_file.read_bytes())
+		assert saved.refresh_token == 'test-refresh-token'
+		assert saved.scopes == OAUTH_SCOPES
+
+	def test_local_flow_fails_without_refresh_token_and_keeps_existing_file(
+		self, mock_build, fake_oauth_flow, tmp_path
+	):
+		"""Test that missing refresh_token fails without overwriting the token file."""
+		token_file = tmp_path / 'token.pickle'
+		existing = pickle.dumps(make_credentials(refresh_token=None, expired=True))
+		token_file.write_bytes(existing)
+		fake_oauth_flow['credentials'] = make_credentials(refresh_token=None)
+
+		with pytest.raises(ValueError, match='No refresh_token was returned'):
+			GmailNotifier(oauth_credentials_json=json.dumps(OAUTH_CLIENT_CONFIG), token_file=str(token_file))
+
+		assert token_file.read_bytes() == existing
+		mock_build.assert_not_called()
 
 
 class TestGmailNotifier:

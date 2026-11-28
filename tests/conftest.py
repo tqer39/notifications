@@ -2,9 +2,12 @@
 
 import os
 import tempfile
-from unittest.mock import patch
+from datetime import datetime
+from unittest.mock import PropertyMock, patch
 
 import pytest
+from google.oauth2.credentials import Credentials
+from google_auth_oauthlib.flow import InstalledAppFlow
 
 from tests.fixtures.mock_data import get_mock_env_vars
 
@@ -49,3 +52,52 @@ def mock_requests():
 	"""requestsモジュールのモック"""
 	with patch('requests.post') as mock_post:
 		yield mock_post
+
+
+OAUTH_SCOPES = ['https://www.googleapis.com/auth/gmail.modify']
+OAUTH_CLIENT_CONFIG = {
+	'installed': {
+		'client_id': 'test-client-id.apps.googleusercontent.com',
+		'client_secret': 'test-client-secret',
+		'auth_uri': 'https://accounts.google.com/o/oauth2/auth',
+		'token_uri': 'https://oauth2.googleapis.com/token',
+		'redirect_uris': ['http://localhost'],
+	}
+}
+
+
+def make_credentials(refresh_token: str | None = 'test-refresh-token', expired: bool = False) -> Credentials:
+	"""テスト用の Credentials を作成"""
+	return Credentials(
+		token='test-access-token',
+		refresh_token=refresh_token,
+		token_uri=OAUTH_CLIENT_CONFIG['installed']['token_uri'],
+		client_id=OAUTH_CLIENT_CONFIG['installed']['client_id'],
+		client_secret=OAUTH_CLIENT_CONFIG['installed']['client_secret'],
+		scopes=OAUTH_SCOPES,
+		expiry=datetime(2000, 1, 1) if expired else None,
+	)
+
+
+@pytest.fixture
+def fake_oauth_flow():
+	"""ブラウザと Google への通信を行わない InstalledAppFlow
+
+	run_local_server の引数と、実ライブラリが生成した認可 URL を記録する。
+	"""
+	state: dict = {'calls': [], 'auth_urls': [], 'credentials': make_credentials()}
+
+	def fake_run_local_server(self, **kwargs):
+		port = kwargs.pop('port')
+		state['calls'].append({'port': port, **kwargs})
+		self.redirect_uri = f'http://localhost:{port}/'
+		auth_url, _ = self.authorization_url(**kwargs)
+		state['auth_urls'].append(auth_url)
+		return state['credentials']
+
+	with (
+		patch.object(InstalledAppFlow, 'run_local_server', fake_run_local_server),
+		patch.object(InstalledAppFlow, 'credentials', new_callable=PropertyMock) as mock_credentials,
+	):
+		mock_credentials.side_effect = lambda: state['credentials']
+		yield state

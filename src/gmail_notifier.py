@@ -89,12 +89,20 @@ class GmailNotifier:
 					with open(oauth_credentials_json) as f:
 						creds_info = json.load(f)
 
-				flow = InstalledAppFlow.from_client_config(creds_info, scopes)
+				# from_client_config passes autogenerate_code_verifier=None unless set, which disables PKCE.
+				flow = InstalledAppFlow.from_client_config(creds_info, scopes, autogenerate_code_verifier=True)
 
 				# OOB (urn:ietf:wg:oauth:2.0:oob) is blocked by Google, so use the loopback redirect flow.
 				# access_type='offline' + prompt='consent' is required to always get a refresh token.
 				flow.run_local_server(port=0, prompt='consent', access_type='offline')
 				creds = flow.credentials
+
+				# Without a refresh token the saved credentials cannot be renewed, so do not save them.
+				if not creds.refresh_token:
+					raise ValueError(
+						'No refresh_token was returned. Remove the app access at '
+						'https://myaccount.google.com/permissions and authorize again.'
+					)
 
 			# Save the credentials for the next run
 			with open(token_file, 'wb') as token:
