@@ -5,7 +5,7 @@ import base64
 import json
 import pickle
 
-from google_auth_oauthlib.flow import Flow
+from google_auth_oauthlib.flow import InstalledAppFlow
 
 
 def setup_oauth_credentials(oauth_json_path: str) -> str:
@@ -16,18 +16,11 @@ def setup_oauth_credentials(oauth_json_path: str) -> str:
 	with open(oauth_json_path) as f:
 		client_config = json.load(f)
 
-	flow = Flow.from_client_config(client_config, scopes)
-	flow.redirect_uri = 'urn:ietf:wg:oauth:2.0:oob'  # For desktop apps
+	flow = InstalledAppFlow.from_client_config(client_config, scopes)
 
-	# Get authorization URL with offline access to get refresh token
-	auth_url, _ = flow.authorization_url(prompt='consent', access_type='offline')
-	print('Please visit this URL to authorize the application:')
-	print(f'{auth_url}')
-	print()
-
-	# Get authorization code from user
-	auth_code = input('Enter the authorization code: ')
-	flow.fetch_token(code=auth_code)
+	# OOB (urn:ietf:wg:oauth:2.0:oob) is blocked by Google, so use the loopback redirect flow.
+	# access_type='offline' + prompt='consent' is required to always get a refresh token.
+	flow.run_local_server(port=0, prompt='consent', access_type='offline')
 	creds = flow.credentials
 
 	# Serialize credentials
