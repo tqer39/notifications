@@ -1,9 +1,12 @@
 """pytestの共通設定とフィクスチャ"""
 
+import base64
+import hashlib
 import os
 import tempfile
 from datetime import datetime
 from unittest.mock import PropertyMock, patch
+from urllib.parse import parse_qs, urlparse
 
 import pytest
 from google.oauth2.credentials import Credentials
@@ -85,7 +88,7 @@ def fake_oauth_flow():
 
 	run_local_server の引数と、実ライブラリが生成した認可 URL を記録する。
 	"""
-	state: dict = {'calls': [], 'auth_urls': [], 'credentials': make_credentials()}
+	state: dict = {'calls': [], 'auth_urls': [], 'code_verifiers': [], 'credentials': make_credentials()}
 
 	def fake_run_local_server(self, **kwargs):
 		port = kwargs.pop('port')
@@ -93,6 +96,8 @@ def fake_oauth_flow():
 		self.redirect_uri = f'http://localhost:{port}/'
 		auth_url, _ = self.authorization_url(**kwargs)
 		state['auth_urls'].append(auth_url)
+		# fetch_token sends this verifier in the token request
+		state['code_verifiers'].append(self.code_verifier)
 		return state['credentials']
 
 	with (
@@ -101,3 +106,12 @@ def fake_oauth_flow():
 	):
 		mock_credentials.side_effect = lambda: state['credentials']
 		yield state
+
+
+def assert_pkce_s256(state: dict) -> None:
+	"""認可 URL の code_challenge が、トークン取得時に送られる code_verifier の S256 であることを確認"""
+	query = parse_qs(urlparse(state['auth_urls'][0]).query)
+	verifier = state['code_verifiers'][0]
+	expected = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip('=')
+	assert query['code_challenge_method'] == ['S256']
+	assert query['code_challenge'] == [expected]

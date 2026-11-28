@@ -11,7 +11,7 @@ from google.auth.exceptions import RefreshError
 from google.oauth2.credentials import Credentials
 
 from src.gmail_notifier import GmailNotifier, LineNotifier, SlackNotifier
-from tests.conftest import OAUTH_CLIENT_CONFIG, OAUTH_SCOPES, make_credentials
+from tests.conftest import OAUTH_CLIENT_CONFIG, OAUTH_SCOPES, assert_pkce_s256, make_credentials
 
 
 def encode_credentials(creds: Credentials) -> str:
@@ -88,6 +88,7 @@ class TestGmailNotifierOAuth:
 		assert fake_oauth_flow['calls'] == [{'port': 0, 'prompt': 'consent', 'access_type': 'offline'}]
 		auth_url = fake_oauth_flow['auth_urls'][0]
 		assert 'code_challenge_method=S256' in auth_url
+		assert_pkce_s256(fake_oauth_flow)
 		assert 'oob' not in auth_url
 		saved = pickle.loads(token_file.read_bytes())
 		assert saved.refresh_token == 'test-refresh-token'

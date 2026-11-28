@@ -7,7 +7,7 @@ import pickle
 import pytest
 
 from scripts.setup_oauth import setup_oauth_credentials
-from tests.conftest import OAUTH_CLIENT_CONFIG, OAUTH_SCOPES, make_credentials
+from tests.conftest import OAUTH_CLIENT_CONFIG, OAUTH_SCOPES, assert_pkce_s256, make_credentials
 
 
 @pytest.fixture
@@ -29,7 +29,7 @@ class TestSetupOAuthCredentials:
 		assert fake_oauth_flow['calls'] == [{'port': 0, 'prompt': 'consent', 'access_type': 'offline'}]
 		auth_url = fake_oauth_flow['auth_urls'][0]
 		assert 'code_challenge_method=S256' in auth_url
-		assert 'code_challenge=' in auth_url
+		assert_pkce_s256(fake_oauth_flow)
 		assert 'oob' not in auth_url
 
 	def test_saved_token_restores_refresh_token_and_scopes(self, client_json, fake_oauth_flow, tmp_path):
