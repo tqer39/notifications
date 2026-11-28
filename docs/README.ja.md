@@ -121,8 +121,15 @@ make dev
 ```bash
 mise trust
 mise run bootstrap
-mise run check
+mise run lint
+mise run format:check
+mise run test
+mise run build
 ```
+
+`mise run check` は dev-standards の設定検査も実行します。この検査には、dev-standards の導入時に
+`.standards/cache/` へ保存される CLI が必要です。このキャッシュは Git で管理しません。
+CI では固定した版の CLI で同じ検査を実行します。
 
 `mise.toml` や `.gitignore` などの生成物は `.standards/` の正本から生成します。直接編集しません。
 
