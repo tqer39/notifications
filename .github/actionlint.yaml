@@ -1,0 +1,6 @@
+---
+# actionlint 1.7.12 は vulnerability-alerts の権限を認識できない。対応版へ上げたら、この除外を外す
+paths:
+  .github/workflows/dev-standards-dependabot-alerts.yml:
+    ignore:
+      - '^unknown permission scope "vulnerability-alerts"\.'
