@@ -13,6 +13,7 @@ failure is in dependency installation.
 With the argument --test it only sends one test message, to check that the webhook works.
 """
 
+import argparse
 import json
 import os
 import sys
@@ -290,7 +291,10 @@ def main() -> None:
 
 def cli() -> None:
 	"""Run the notifier. With the argument --test, send a test message and exit with 1 when it was not sent."""
-	if sys.argv[1:] == ['--test']:
+	# argparse rejects unknown arguments, so a mistyped --test never falls back to the scheduled check.
+	parser = argparse.ArgumentParser(description=__doc__)
+	parser.add_argument('--test', action='store_true', help='only send one test message to Discord')
+	if parser.parse_args().test:
 		if not send_test_notification():
 			sys.exit(1)
 		return

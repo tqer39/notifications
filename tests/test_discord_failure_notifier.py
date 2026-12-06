@@ -494,3 +494,13 @@ class TestTestNotification:
 
 		assert len(api.contents) == 1
 		assert '2 回連続で失敗' in api.contents[0]
+
+	def test_unknown_argument_is_rejected(self):
+		"""Test that a mistyped argument fails instead of running the scheduled check."""
+		api = FakeApi(history('failure', 'success'))
+		with pytest.raises(SystemExit) as exit_info:
+			run_cli(api, '--unknown', JOB_RESULT='failure')
+
+		assert exit_info.value.code == 2
+		assert api.github_calls == []
+		assert api.discord_posts == []
