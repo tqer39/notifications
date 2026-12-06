@@ -107,6 +107,7 @@
     "codexcli",
     "GOBIN",
     "PKCE",
+    "Pipfile",
     "googleusercontent"
   ]
 }

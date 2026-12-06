@@ -3,6 +3,9 @@
 #
 # バイナリのツール（lefthook、yamllint、actionlint、shellcheck、node、uv）は mise が入れる。
 # pre-commit-hooks は元と同じ版の実装を uvx で、Node 製のツールは版を固定して npx で呼ぶ。
+#
+# 対象ファイルは lefthook では絞らない。scripts/select_files.py が、pre-commit と同じ規則
+# （identify の types と、files / exclude の正規表現）で選ぶ。
 
 # mise を有効にしていないシェルからのコミットでも、mise のツールに PATH を通す
 lefthook: mise exec -- lefthook
@@ -15,86 +18,108 @@ pre-commit:
   commands:
     # ── セーフティ系 (pre-commit-hooks v6.0.0) ──
     check-added-large-files:
-      run: uvx --from pre-commit-hooks==6.0.0 check-added-large-files --maxkb=512 {staged_files}
+      run: >-
+        uv run --script scripts/select_files.py
+        -- uvx --from pre-commit-hooks==6.0.0 check-added-large-files --maxkb=512
+        :: {staged_files}
     check-json:
-      glob: '*.json'
-      run: uvx --from pre-commit-hooks==6.0.0 check-json {staged_files}
+      run: >-
+        uv run --script scripts/select_files.py --types json
+        -- uvx --from pre-commit-hooks==6.0.0 check-json
+        :: {staged_files}
     check-yaml:
-      glob: '*.{yml,yaml}'
-      run: uvx --from pre-commit-hooks==6.0.0 check-yaml {staged_files}
+      run: >-
+        uv run --script scripts/select_files.py --types yaml
+        -- uvx --from pre-commit-hooks==6.0.0 check-yaml
+        :: {staged_files}
     detect-aws-credentials:
-      file_types: text
-      run: uvx --from pre-commit-hooks==6.0.0 detect-aws-credentials --allow-missing-credentials {staged_files}
+      run: >-
+        uv run --script scripts/select_files.py --types text
+        -- uvx --from pre-commit-hooks==6.0.0 detect-aws-credentials --allow-missing-credentials
+        :: {staged_files}
     detect-private-key:
-      file_types: text
-      exclude:
-        - '.env.example'
-        - 'tests/fixtures/mock_data.py'
-      run: uvx --from pre-commit-hooks==6.0.0 detect-private-key {staged_files}
+      run: >-
+        uv run --script scripts/select_files.py --types text
+        --exclude '^(.env.example|tests/fixtures/mock_data.py)$'
+        -- uvx --from pre-commit-hooks==6.0.0 detect-private-key
+        :: {staged_files}
     end-of-file-fixer:
-      file_types: text
-      run: uvx --from pre-commit-hooks==6.0.0 end-of-file-fixer {staged_files}
+      run: >-
+        uv run --script scripts/select_files.py --types text
+        -- uvx --from pre-commit-hooks==6.0.0 end-of-file-fixer
+        :: {staged_files}
+    # gitignore.io の入力は行末の CR を含むパターンを持ち、書き換えると dev-standards check が失敗する
     mixed-line-ending:
-      file_types: text
-      # gitignore.io の入力は行末の CR を含むパターンを持ち、書き換えると dev-standards check が失敗する
-      exclude: &gitignore-inputs
-        - '.gitignore'
-        - '.standards/vendor/gitignore/*.txt'
-      run: uvx --from pre-commit-hooks==6.0.0 mixed-line-ending --fix=lf {staged_files}
+      run: >-
+        uv run --script scripts/select_files.py --types text
+        --exclude '^(\.gitignore|\.standards/vendor/gitignore/.*\.txt)$'
+        -- uvx --from pre-commit-hooks==6.0.0 mixed-line-ending --fix=lf
+        :: {staged_files}
     trailing-whitespace:
-      file_types: text
-      exclude: *gitignore-inputs
-      run: uvx --from pre-commit-hooks==6.0.0 trailing-whitespace-fixer {staged_files}
+      run: >-
+        uv run --script scripts/select_files.py --types text
+        --exclude '^(\.gitignore|\.standards/vendor/gitignore/.*\.txt)$'
+        -- uvx --from pre-commit-hooks==6.0.0 trailing-whitespace-fixer
+        :: {staged_files}
 
     # ── リンタ系 ──
     yamllint:
-      glob: '*.{yml,yaml}'
-      run: yamllint {staged_files}
-    cspell:
-      # dev-standards の生成物と gitignore の入力だけを除外する。手書きの正本は検査する
-      exclude:
-        - '.codex/hooks.json'
-        - '.github/workflows/dev-standards.yml'
-        - '.github/workflows/dev-standards-version-lag.yml'
-        - '.github/workflows/dev-standards-dependabot-alerts.yml'
-        - '.standards/state.json'
-        - '.standards/tasks.standards.toml'
-        - '.standards/gitignore.local'
-        - '.standards/vendor/gitignore/*.txt'
-      run: npx --yes --package=cspell@9.8.0 -- cspell --no-must-find-files --no-progress --no-summary --gitignore {staged_files}
-    # see: https://github.com/DavidAnson/markdownlint/blob/main/doc/Rules.md
-    markdownlint:
-      glob: '*.{md,markdown}'
-      # 生成物を --fix が書き換えると dev-standards check が失敗する
-      exclude:
-        - 'AGENTS.md'
-      run: npx --yes --package=markdownlint-cli2@0.18.1 -- markdownlint-cli2 --fix {staged_files}
-    textlint:
-      glob: '*.{txt,md,mdown,markdown}'
       run: >-
-        npx --yes
+        uv run --script scripts/select_files.py --types yaml
+        -- yamllint
+        :: {staged_files}
+    # dev-standards の生成物と gitignore の入力だけを除外する。手書きの正本は検査する
+    cspell:
+      run: >-
+        uv run --script scripts/select_files.py --types text
+        --exclude '^(\.codex/hooks\.json|\.github/workflows/dev-standards(-version-lag|-dependabot-alerts)?\.yml|\.standards/(state\.json|tasks\.standards\.toml|gitignore\.local|vendor/gitignore/.*\.txt))$'
+        -- npx --yes --package=cspell@9.8.0 -- cspell --no-must-find-files --no-progress --no-summary --gitignore
+        :: {staged_files}
+    # see: https://github.com/DavidAnson/markdownlint/blob/main/doc/Rules.md
+    # 生成物の AGENTS.md を --fix が書き換えると dev-standards check が失敗する
+    markdownlint:
+      run: >-
+        uv run --script scripts/select_files.py --types markdown
+        --exclude '^AGENTS\.md$'
+        -- npx --yes --package=markdownlint-cli2@0.18.1 -- markdownlint-cli2 --fix
+        :: {staged_files}
+    textlint:
+      run: >-
+        uv run --script scripts/select_files.py
+        --files '\.(txt|md|mdown|markdown)$'
+        -- npx --yes
         --package=textlint@15.5.4
         --package=textlint-filter-rule-allowlist@4.0.0
         --package=textlint-rule-ja-no-space-between-full-width@2.4.2
         --package=textlint-filter-rule-comments@1.3.0
         --package=textlint-rule-no-dropping-the-ra@3.0.0
         --package=textlint-rule-terminology@5.2.16
-        -- textlint {staged_files}
+        -- textlint
+        :: {staged_files}
     shellcheck:
-      glob: '*.{sh,bash}'
-      run: shellcheck {staged_files}
+      run: >-
+        uv run --script scripts/select_files.py --types shell
+        -- shellcheck
+        :: {staged_files}
+    # 元の actionlint-docker と同じく、shellcheck と pyflakes を PATH に置いて run: の中も検査する
     actionlint:
-      glob: '.github/workflows/*.{yml,yaml}'
-      # 元の actionlint-docker と同じく、shellcheck と pyflakes を PATH に置いて run: の中も検査する
-      run: uv run --no-project --with pyflakes==3.4.0 -- actionlint {staged_files}
+      run: >-
+        uv run --script scripts/select_files.py --types yaml
+        --files '^\.github/workflows/'
+        -- uv run --no-project --with pyflakes==3.4.0 -- actionlint
+        :: {staged_files}
     renovate-config-validator:
-      glob: 'renovate.json5'
-      run: npx --yes --package=renovate@43.128.0 -- renovate-config-validator {staged_files}
+      run: >-
+        uv run --script scripts/select_files.py
+        --files 'renovate.json'
+        -- npx --yes --package=renovate@43.128.0 -- renovate-config-validator
+        :: {staged_files}
 
     # ── フォーマッタ系 ──
+    # dev-standards が JSON 形式で生成する宣言（.standards/repository.yml）を整形し直さない
     prettier:
-      glob: '*.{yml,yaml}'
-      # dev-standards が JSON 形式で生成する宣言を整形し直さない
-      exclude:
-        - '.standards/repository.yml'
-      run: npx --yes --package=prettier@3.1.0 -- prettier --write --ignore-unknown {staged_files}
+      run: >-
+        uv run --script scripts/select_files.py --types yaml
+        --exclude '^\.standards/repository\.yml$'
+        -- npx --yes --package=prettier@3.1.0 -- prettier --write --list-different --ignore-unknown
+        :: {staged_files}
