@@ -159,7 +159,7 @@ docs: ## ドキュメントを表示
 	@echo "============="
 	@echo "📖 README.md          : プロジェクト概要"
 	@echo "📖 TESTING.md         : テスト手順"
-	@echo "📖 CLAUDE.md          : Claude向け情報"
+	@echo "📖 AGENTS.md          : AIエージェント向け情報"
 	@echo ""
 	@echo "💡 使用方法:"
 	@echo "make setup     # 初回セットアップ"
