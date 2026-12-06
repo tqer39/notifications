@@ -290,7 +290,9 @@ pre-commit run <hook-id>
 
 ### Discord統合
 
-- `src/discord_failure_notifier.py` を定期実行の最後に毎回動かす（`workflow_dispatch` は対象外）
+- `src/discord_failure_notifier.py` を、定期実行のたびに `notify-failure` ジョブで動かす。キャンセルやタイムアウトの後にも動く（`workflow_dispatch` は対象外）
+- 成功以外の結果（`cancelled` を含む）を、過去の実行でも今回の実行でも失敗として扱う
+- 再実行は同じ実行の 1 つ前の attempt と比べ、古い実行の再実行は判定しない
 - 通知するのは、2 回連続で失敗したとき、その後 21 回失敗が続くごと、復旧したときの 1 回だけ
 - 連続失敗の回数は GitHub API（`actions: read`）で数えるので、状態を保存しない
 - 標準ライブラリだけで動くので、依存のインストールに失敗しても通知できる

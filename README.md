@@ -247,8 +247,15 @@ Discord notifications are deliberately rare, so that they are not ignored:
 The failure notification contains the number of consecutive failures, a link to the failed run,
 the failed step and a summary of the error.
 
-A run that ended without success counts as a failure. This includes `cancelled`, because a run that
-hits the job timeout ends as `cancelled`.
+A run that ended without success counts as a failure, in the history and for the current run alike.
+This includes `cancelled`, because a run that hits the job timeout ends as `cancelled`.
+The notification runs in a separate job (`notify-failure`), so it also runs after a cancelled or timed-out run.
+
+Re-runs are handled as follows:
+
+- A re-run is compared with the previous attempt of the same run. If the result is the same, nothing is sent.
+  If a notified failure is fixed by a successful re-run, the recovery is notified.
+- A re-run of an old run (a newer scheduled run exists) is never notified, because the newer runs decide the current state.
 
 Exception: if the run history cannot be read from the GitHub API, every failed run is notified
 without the number of consecutive failures (even the first one), because staying silent is worse.

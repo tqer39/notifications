@@ -1,7 +1,11 @@
 """Discord notification for repeated failures and recovery of the Gmail to LINE workflow.
 
-Runs at the end of every scheduled run. It stays silent unless the workflow has just
-started failing repeatedly, has kept failing for another week, or has just recovered.
+Runs in its own job after every scheduled run, also when that run was cancelled or timed out.
+It stays silent unless the workflow has just started failing repeatedly, has kept failing for
+another week, or has just recovered.
+
+A run that did not succeed is a failure, both in the history and for the current run. This
+includes 'cancelled', because a run that hits the job timeout ends as 'cancelled'.
 
 Only the standard library is used so that the notification still works when the
 failure is in dependency installation.
@@ -24,6 +28,16 @@ NOTIFY_AT = 2
 REMIND_EVERY = 21
 
 MAX_ERROR_LENGTH = 300
+PER_PAGE = 100
+# The GitHub API returns at most 1000 runs for one search.
+MAX_PAGES = 10
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+	"""Refuse redirects, so that the GitHub token and the webhook URL are never sent to another host."""
+
+	def redirect_request(self, *args: Any, **kwargs: Any) -> urllib.request.Request | None:
+		return None
 
 
 def _request_json(url: str, headers: dict[str, str], payload: dict[str, Any] | None = None) -> Any:
@@ -32,7 +46,7 @@ def _request_json(url: str, headers: dict[str, str], payload: dict[str, Any] | N
 		raise ValueError('URL must start with https://')
 	data = json.dumps(payload).encode('utf-8') if payload is not None else None
 	request = urllib.request.Request(url, data=data, headers=headers)
-	with urllib.request.urlopen(request, timeout=30) as response:
+	with urllib.request.build_opener(_NoRedirect).open(request, timeout=30) as response:
 		body = response.read()
 	return json.loads(body) if body else None
 
@@ -48,51 +62,79 @@ def _github_get(path: str, params: dict[str, str], token: str) -> Any:
 	return _request_json(f'{GITHUB_API_URL}{path}{query}', headers)
 
 
-def count_previous_failures(repo: str, workflow_file: str, branch: str, token: str) -> int:
-	"""Count scheduled runs that completed without success since the last successful one.
+def get_history(repo: str, workflow_file: str, branch: str, run_number: int, token: str) -> tuple[bool, int]:
+	"""Look at the scheduled runs around the current run.
 
-	The current run is still in progress, so it is not included.
-	Cancelled runs are counted on purpose: a run that hits the job timeout ends as 'cancelled'.
+	Runs are compared by run number, which follows the order of creation and does not change
+	when a run is re-run. Only runs older than the current run are counted, so a re-run of an
+	old run never sees runs that were created after it.
+
+	Returns:
+		Whether the current run is the newest scheduled run, and the number of consecutive
+		older runs that completed without success (counted back to the last successful run).
 	"""
 	path = f'/repos/{repo}/actions/workflows/{workflow_file}/runs'
-	base = {'branch': branch, 'event': 'schedule', 'per_page': '1'}
+	failures = 0
+	for page in range(1, MAX_PAGES + 1):
+		params = {'branch': branch, 'event': 'schedule', 'per_page': str(PER_PAGE), 'page': str(page)}
+		runs = _github_get(path, params, token)['workflow_runs']
+		for run in runs:
+			if run['run_number'] > run_number:
+				return False, 0
+			if run['run_number'] == run_number or run['status'] != 'completed':
+				continue
+			if run['conclusion'] == 'success':
+				return True, failures
+			failures += 1
+		if len(runs) < PER_PAGE:
+			break
+	return True, failures
 
-	last_success = _github_get(path, {**base, 'status': 'success'}, token)['workflow_runs']
-	params = {**base, 'status': 'completed'}
-	if last_success:
-		params['created'] = f'>{last_success[0]["created_at"]}'
-	return int(_github_get(path, params, token)['total_count'])
+
+def previous_attempt_failed(repo: str, run_id: str, run_attempt: int, token: str) -> bool | None:
+	"""Return whether the previous attempt of the current run failed. None on the first attempt."""
+	if run_attempt <= 1:
+		return None
+	attempt = _github_get(f'/repos/{repo}/actions/runs/{run_id}/attempts/{run_attempt - 1}', {}, token)
+	return bool(attempt['conclusion'] != 'success')
 
 
-def find_failed_step(repo: str, run_id: str, run_attempt: str, token: str) -> str | None:
-	"""Return the name of the first failed step of the current run, if any."""
+def find_failed_step(repo: str, run_id: str, run_attempt: int, token: str) -> str | None:
+	"""Return the name of the step of the current run that failed (or was cancelled), if any."""
 	path = f'/repos/{repo}/actions/runs/{run_id}/attempts/{run_attempt}/jobs'
-	for job in _github_get(path, {}, token)['jobs']:
-		for step in job.get('steps', []):
-			if step.get('conclusion') == 'failure':
+	steps = [step for job in _github_get(path, {}, token)['jobs'] for step in job.get('steps', [])]
+	for conclusion in ('failure', 'cancelled'):
+		for step in steps:
+			if step.get('conclusion') == conclusion:
 				return str(step['name'])
 	return None
 
 
-def decide(job_status: str, previous_failures: int | None) -> str | None:
-	"""Decide what to notify: 'failure', 'recovery' or None (stay silent).
+def decide(failed: bool, previous_failures: int, previous_attempt_failed: bool | None) -> tuple[str | None, int]:
+	"""Decide what to notify.
 
 	Args:
-		job_status: Status of the current job ('success', 'failure' or 'cancelled').
-		previous_failures: Consecutive failures before the current run. None when unknown.
+		failed: Whether the current attempt ended without success.
+		previous_failures: Consecutive failures of the runs older than the current run.
+		previous_attempt_failed: Result of the previous attempt of the current run. None on the first attempt.
+
+	Returns:
+		'failure', 'recovery' or None (stay silent), and the number of consecutive failures to report.
 	"""
-	if job_status == 'failure':
-		if previous_failures is None:
-			# Without the history we cannot tell, and silence is the worse mistake.
-			return 'failure'
+	# A re-run that ends like the previous attempt changes nothing, and that attempt was already judged.
+	if previous_attempt_failed is not None and previous_attempt_failed == failed:
+		return None, 0
+	if failed:
 		streak = previous_failures + 1
 		if streak >= NOTIFY_AT and (streak - NOTIFY_AT) % REMIND_EVERY == 0:
-			return 'failure'
-		return None
+			return 'failure', streak
+		return None, streak
+	# The failure of the previous attempt of this run belongs to the streak that ends now.
+	streak = previous_failures + (1 if previous_attempt_failed else 0)
 	# A single failure was never notified, so its recovery is not notified either.
-	if job_status == 'success' and previous_failures is not None and previous_failures >= NOTIFY_AT:
-		return 'recovery'
-	return None
+	if streak >= NOTIFY_AT:
+		return 'recovery', streak
+	return None, streak
 
 
 def summarize_error(error: str) -> str:
@@ -103,13 +145,23 @@ def summarize_error(error: str) -> str:
 	return summary
 
 
-def build_failure_message(previous_failures: int | None, run_url: str, failed_step: str | None, error: str) -> str:
-	"""Build the Discord message for repeated failures."""
-	if previous_failures is None:
+def build_failure_message(streak: int | None, result: str, run_url: str, failed_step: str | None, error: str) -> str:
+	"""Build the Discord message for repeated failures.
+
+	Args:
+		streak: Consecutive failures including the current run. None when unknown.
+		result: Result of the current run ('failure' or 'cancelled').
+		run_url: Link to the current run.
+		failed_step: Name of the failed step, if known.
+		error: Error message of the current run, if known.
+	"""
+	if streak is None:
 		headline = f'⚠️ {WORKFLOW_NAME} が失敗しました（連続回数は取得できませんでした）'
 	else:
-		headline = f'⚠️ {WORKFLOW_NAME} が {previous_failures + 1} 回連続で失敗しています'
+		headline = f'⚠️ {WORKFLOW_NAME} が {streak} 回連続で失敗しています'
 	lines = [headline, f'失敗した実行: <{run_url}>']
+	if result == 'cancelled':
+		lines.append('今回の結果: キャンセル（タイムアウトを含む）')
 	if failed_step:
 		lines.append(f'失敗したステップ: {failed_step}')
 	summary = summarize_error(error)
@@ -119,11 +171,9 @@ def build_failure_message(previous_failures: int | None, run_url: str, failed_st
 	return '\n'.join(lines)
 
 
-def build_recovery_message(previous_failures: int, run_url: str) -> str:
+def build_recovery_message(streak: int, run_url: str) -> str:
 	"""Build the Discord message for recovery."""
-	return (
-		f'✅ {WORKFLOW_NAME} が復旧しました（{previous_failures} 回連続で失敗した後に成功）\n成功した実行: <{run_url}>'
-	)
+	return f'✅ {WORKFLOW_NAME} が復旧しました（{streak} 回連続で失敗した後に成功）\n成功した実行: <{run_url}>'
 
 
 def send_discord_message(webhook_url: str, content: str, repo: str) -> bool:
@@ -159,35 +209,56 @@ def main() -> None:
 		print('::warning::DISCORD_WEBHOOK_URL is not set. Failure notifications are disabled.')
 		return
 
-	job_status = os.environ.get('JOB_STATUS', '')
+	result = os.environ.get('JOB_RESULT', '')
+	if result not in ('success', 'failure', 'cancelled'):
+		print(f'::warning::Unexpected job result: {result}')
+		return
+	failed = result != 'success'
+
 	token = os.environ.get('GITHUB_TOKEN', '')
 	repo = os.environ.get('GITHUB_REPOSITORY', '')
 	run_id = os.environ.get('GITHUB_RUN_ID', '')
+	run_number = int(os.environ.get('GITHUB_RUN_NUMBER', '0'))
+	run_attempt = int(os.environ.get('GITHUB_RUN_ATTEMPT', '1'))
 	run_url = f'https://github.com/{repo}/actions/runs/{run_id}'
+	error = os.environ.get('ERROR_SUMMARY', '')
 	# GITHUB_WORKFLOW_REF looks like 'owner/repo/.github/workflows/file.yml@refs/heads/main'.
 	workflow_file = os.environ.get('GITHUB_WORKFLOW_REF', '').split('@')[0].rsplit('/', 1)[-1]
 
-	previous_failures: int | None
-	try:
-		previous_failures = count_previous_failures(repo, workflow_file, os.environ.get('GITHUB_REF_NAME', ''), token)
-	except Exception as e:
-		print(f'::warning::Failed to get the workflow run history: {type(e).__name__}: {e}')
-		previous_failures = None
-
-	action = decide(job_status, previous_failures)
-	print(f'job_status={job_status} previous_failures={previous_failures} action={action}')
-
-	if action == 'failure':
-		failed_step: str | None
+	def failed_step() -> str | None:
 		try:
-			failed_step = find_failed_step(repo, run_id, os.environ.get('GITHUB_RUN_ATTEMPT', '1'), token)
+			return find_failed_step(repo, run_id, run_attempt, token)
 		except Exception as e:
 			print(f'::warning::Failed to get the failed step: {type(e).__name__}: {e}')
-			failed_step = None
-		message = build_failure_message(previous_failures, run_url, failed_step, os.environ.get('ERROR_SUMMARY', ''))
-		send_discord_message(webhook_url, message, repo)
-	elif action == 'recovery' and previous_failures is not None:
-		send_discord_message(webhook_url, build_recovery_message(previous_failures, run_url), repo)
+			return None
+
+	try:
+		is_latest, previous_failures = get_history(
+			repo, workflow_file, os.environ.get('GITHUB_REF_NAME', ''), run_number, token
+		)
+		previous_failed = previous_attempt_failed(repo, run_id, run_attempt, token)
+	except Exception as e:
+		print(f'::warning::Failed to get the workflow run history: {type(e).__name__}: {e}')
+		# Without the history we cannot tell, and silence is the worse mistake.
+		if failed:
+			send_discord_message(webhook_url, build_failure_message(None, result, run_url, failed_step(), error), repo)
+		return
+
+	if not is_latest:
+		# A re-run of an old run says nothing about the current state: the newer runs decide it.
+		print(f'result={result}: a newer scheduled run exists, so this run is not judged')
+		return
+
+	action, streak = decide(failed, previous_failures, previous_failed)
+	print(
+		f'result={result} attempt={run_attempt} previous_failures={previous_failures} '
+		f'previous_attempt_failed={previous_failed} action={action}'
+	)
+
+	if action == 'failure':
+		send_discord_message(webhook_url, build_failure_message(streak, result, run_url, failed_step(), error), repo)
+	elif action == 'recovery':
+		send_discord_message(webhook_url, build_recovery_message(streak, run_url), repo)
 
 
 if __name__ == '__main__':

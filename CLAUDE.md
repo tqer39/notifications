@@ -292,7 +292,9 @@ The application uses a centralized configuration system (`src/config.py`) that:
 
 ### Discord Integration
 
-- `src/discord_failure_notifier.py` runs at the end of every scheduled run (not for `workflow_dispatch`)
+- `src/discord_failure_notifier.py` runs in the `notify-failure` job after every scheduled run, also after a cancelled or timed-out run (not for `workflow_dispatch`)
+- Treats every result other than success (including `cancelled`) as a failure, for past runs and the current run
+- Compares a re-run with the previous attempt of the same run, and does not judge a re-run of an old run
 - Notifies only on the 2nd consecutive failure, as a reminder every 21 further failures, and once on recovery
 - Counts consecutive failures with the GitHub API (`actions: read`), so it keeps no state
 - Uses only the standard library, so it works even when dependency installation fails
