@@ -162,6 +162,12 @@ If it leaks, delete the webhook in Discord, create a new one and update the `DIS
 
 If the secret is empty, the workflow only prints a warning and no notification is sent.
 
+To check that notifications arrive, run the workflow manually with the `discord_test` input set to `true`
+(**Actions** → **Gmail to LINE Notification** → **Run workflow**, or
+`gh workflow run gmail-to-line-notification.yml -f discord_test=true`).
+That run skips the Gmail check and LINE, and only sends one message marked as a test to the Discord channel.
+It fails if the secret is empty or Discord rejects the message. The `sandbox` input is ignored in that run.
+
 ## Development
 
 ### Local Setup

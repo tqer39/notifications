@@ -62,6 +62,12 @@ Webhook URL を知っている人は誰でもそのチャンネルに投稿で�
 
 Secret が空のときは、ワークフローは警告を出すだけで通知を送りません。
 
+通知が届くかを試すには、入力 `discord_test` を `true` にしてワークフローを手動で実行します
+（Actions → Gmail to LINE Notification → Run workflow、または
+`gh workflow run gmail-to-line-notification.yml -f discord_test=true`）。
+この実行は Gmail のチェックも LINE への送信もせず、テストと分かるメッセージを Discord に 1 通だけ送ります。
+Secret が空のときと、Discord がメッセージを拒否したときは失敗します。この実行では入力 `sandbox` は無視されます。
+
 ### 通知の条件
 
 埋もれないように、通知は次のときだけ送ります。対象は `main` の定期実行です。
