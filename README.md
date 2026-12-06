@@ -50,8 +50,13 @@ A GitHub Actions workflow that monitors Gmail for specific labeled emails and se
 
    Sandbox mode reads the same Gmail account as production. It picks one unread email with the label
    and marks it as read, and you cannot choose which one. If a real unread email is waiting, a sandbox run can
-   take it, and the production channel is never notified about it. Before a sandbox run, check that
-   the only unread email with the label is your test email.
+   take it, and the production channel is never notified about it.
+
+   Keep production emails out of the search for the whole sandbox run, not only before it.
+   A check before the run is not enough, because a real email can arrive between the check and the search.
+   Use a mailbox that receives no production email, for example a test-only Gmail account.
+   The label is fixed in `src/config.py`, so a test-only label needs a code change first.
+   Do not run sandbox mode against a shared production mailbox that you cannot isolate.
 
    A run still succeeds when marking the email as read fails. Check the run log for `marked as read`.
    If it is missing, mark the test email as read yourself, or the next production run sends it to the production channel.
