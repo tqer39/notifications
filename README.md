@@ -48,8 +48,13 @@ A GitHub Actions workflow that monitors Gmail for specific labeled emails and se
    Set the `sandbox` input to `false` to send a manual run to the production LINE channel.
    Scheduled runs never use sandbox mode.
 
-   Sandbox mode reads the same Gmail account and marks the processed email as read.
-   The next production run does not notify that email, so use a test email for sandbox runs.
+   Sandbox mode reads the same Gmail account as production. It picks one unread email with the label
+   and marks it as read, and you cannot choose which one. If a real unread email is waiting, a sandbox run can
+   take it, and the production channel is never notified about it. Before a sandbox run, check that
+   the only unread email with the label is your test email.
+
+   A run still succeeds when marking the email as read fails. Check the run log for `marked as read`.
+   If it is missing, mark the test email as read yourself, or the next production run sends it to the production channel.
 
 3. **Deploy**
 
