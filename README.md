@@ -40,10 +40,30 @@ A GitHub Actions workflow that monitors Gmail for specific labeled emails and se
    | `LINE_CHANNEL_ACCESS_TOKEN` | LINE Messaging API channel token |
    | `LINE_USER_ID` | Target LINE user ID |
    | `DISCORD_WEBHOOK_URL` | Discord webhook URL for failure notifications (see [Discord Setup](#discord-setup-failure-notifications)) |
+   | `LINE_CHANNEL_ACCESS_TOKEN_SANDBOX` | LINE channel token used in sandbox mode |
+   | `LINE_USER_ID_SANDBOX` | Target LINE user ID used in sandbox mode |
+
+   Sandbox mode sends notifications to the sandbox LINE channel and prefixes the subject with `[SANDBOX]`.
+   Manual runs use sandbox mode by default, and fail if the two sandbox secrets are missing.
+   Set the `sandbox` input to `false` to send a manual run to the production LINE channel.
+   Scheduled runs never use sandbox mode.
+
+   Sandbox mode reads the same Gmail account as production. It picks one unread email with the label
+   and marks it as read, and you cannot choose which one. If a real unread email is waiting, a sandbox run can
+   take it, and the production channel is never notified about it.
+
+   Keep production emails out of the search for the whole sandbox run, not only before it.
+   A check before the run is not enough, because a real email can arrive between the check and the search.
+   Use a mailbox that receives no production email, for example a test-only Gmail account.
+   The label is fixed in `src/config.py`, so a test-only label needs a code change first.
+   Do not run sandbox mode against a shared production mailbox that you cannot isolate.
+
+   A run still succeeds when marking the email as read fails. Check the run log for `marked as read`.
+   If it is missing, mark the test email as read yourself, or the next production run sends it to the production channel.
 
 3. **Deploy**
 
-   The workflow will automatically run every hour once deployed.
+   The workflow will automatically run at 7:00, 12:00, and 17:00 JST once deployed.
 
 ## Configuration
 
@@ -318,4 +338,4 @@ ISC License - see [LICENSE](LICENSE) file for details
 
 - Create an issue for bug reports or feature requests
 - Check [existing issues](https://github.com/your-username/notifications/issues) before creating new ones
-- See [CLAUDE.md](CLAUDE.md) for AI assistant guidance
+- See [AGENTS.md](AGENTS.md) for AI assistant guidance
