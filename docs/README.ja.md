@@ -197,6 +197,15 @@ mise run check
 
 `mise.toml` や `.gitignore` などの生成物は `.standards/` の正本から生成します。直接編集しません。
 
+### Git フック
+
+コミットの前に、[lefthook](https://lefthook.dev/) が `lefthook.yml` の検査を実行します。
+`make setup` が mise でツールを入れ、フックを登録します。すべてのファイルに対して実行するには、次のコマンドを使います。
+
+```bash
+make lefthook
+```
+
 ### ローカルテスト
 
 詳細なテスト手順については、[TESTING.ja.md](TESTING.ja.md) を参照してください。

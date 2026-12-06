@@ -1,0 +1,95 @@
+# Lefthook configuration.
+# See https://lefthook.dev/configuration/ for details.
+#
+# バイナリのツール（lefthook、yamllint、actionlint、shellcheck、node）は mise が入れる。
+# Node 製のツールは版を固定して npx で呼ぶ。
+pre-commit:
+  # ファイルを書き換えるフックが終わってから、次のフックが同じファイルを読む
+  parallel: false
+  commands:
+    # ── セーフティ系 (pre-commit-hooks 相当) ──
+    check-added-large-files:
+      run: scripts/lint/check-added-large-files.sh --max-kb=512 {staged_files}
+    check-json:
+      glob: '*.json'
+      run: scripts/lint/check-json.sh {staged_files}
+    check-yaml:
+      glob: '*.{yml,yaml}'
+      run: scripts/lint/check-yaml.sh {staged_files}
+    detect-aws-credentials:
+      run: scripts/lint/detect-aws-credentials.sh --allow-missing-credentials {staged_files}
+    detect-private-key:
+      exclude:
+        - '.env.example'
+        - 'tests/fixtures/mock_data.py'
+        # 検出パターンそのものを含む
+        - 'scripts/lint/detect-private-key.sh'
+      run: scripts/lint/detect-private-key.sh {staged_files}
+    end-of-file-fixer:
+      run: scripts/lint/end-of-file-fixer.sh {staged_files}
+      stage_fixed: true
+    mixed-line-ending:
+      # gitignore.io の入力は行末の CR を含むパターンを持ち、書き換えると dev-standards check が失敗する
+      exclude: &gitignore-inputs
+        - '.gitignore'
+        - '.standards/vendor/gitignore/*.txt'
+      run: scripts/lint/mixed-line-ending.sh --fix=lf {staged_files}
+      stage_fixed: true
+    trailing-whitespace:
+      exclude: *gitignore-inputs
+      run: scripts/lint/trailing-whitespace.sh {staged_files}
+      stage_fixed: true
+
+    # ── リンタ系 ──
+    yamllint:
+      glob: '*.{yml,yaml}'
+      run: yamllint {staged_files}
+    cspell:
+      # dev-standards の生成物と gitignore の入力だけを除外する。手書きの正本は検査する
+      exclude:
+        - '.codex/hooks.json'
+        - '.github/workflows/dev-standards.yml'
+        - '.github/workflows/dev-standards-version-lag.yml'
+        - '.github/workflows/dev-standards-dependabot-alerts.yml'
+        - '.standards/state.json'
+        - '.standards/tasks.standards.toml'
+        - '.standards/gitignore.local'
+        - '.standards/vendor/gitignore/*.txt'
+      run: npx --yes --package=cspell@9.8.0 -- cspell --no-must-find-files --no-progress --no-summary --gitignore {staged_files}
+    # see: https://github.com/DavidAnson/markdownlint/blob/main/doc/Rules.md
+    markdownlint:
+      glob: '*.{md,markdown}'
+      # 生成物を --fix が書き換えると dev-standards check が失敗する
+      exclude:
+        - 'AGENTS.md'
+      run: npx --yes --package=markdownlint-cli2@0.18.1 -- markdownlint-cli2 --fix {staged_files}
+      stage_fixed: true
+    textlint:
+      glob: '*.{txt,md,mdown,markdown}'
+      run: >-
+        npx --yes
+        --package=textlint@15.5.4
+        --package=textlint-filter-rule-allowlist@4.0.0
+        --package=textlint-rule-ja-no-space-between-full-width@2.4.2
+        --package=textlint-filter-rule-comments@1.3.0
+        --package=textlint-rule-no-dropping-the-ra@3.0.0
+        --package=textlint-rule-terminology@5.2.16
+        -- textlint {staged_files}
+    shellcheck:
+      glob: '*.{sh,bash}'
+      run: shellcheck {staged_files}
+    actionlint:
+      glob: '.github/workflows/*.{yml,yaml}'
+      run: actionlint {staged_files}
+    renovate-config-validator:
+      glob: 'renovate.json5'
+      run: npx --yes --package=renovate@43.128.0 -- renovate-config-validator {staged_files}
+
+    # ── フォーマッタ系 ──
+    prettier:
+      glob: '*.{yml,yaml}'
+      # dev-standards が JSON 形式で生成する宣言を整形し直さない
+      exclude:
+        - '.standards/repository.yml'
+      run: npx --yes --package=prettier@3.1.0 -- prettier --write --ignore-unknown {staged_files}
+      stage_fixed: true

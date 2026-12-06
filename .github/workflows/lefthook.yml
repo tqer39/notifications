@@ -1,0 +1,43 @@
+---
+name: lefthook
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+
+jobs:
+  lefthook:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: jdx/mise-action@6be3c7ed4c21d4f76b208d351d95aac273ebb76d # v5.2.4
+        with:
+          version: 2026.10.24
+
+      # フックがファイルを書き換えたら失敗にする
+      - name: Run lefthook
+        run: lefthook run pre-commit --all-files --fail-on-changes
+
+  workflow-result:
+    needs: [lefthook]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Check workflow result
+        env:
+          RESULT: ${{ needs.lefthook.result }}
+        run: test "$RESULT" = success

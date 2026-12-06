@@ -1,7 +1,7 @@
 # Gmail to LINE Notification System
 # Makefile for common development tasks
 
-.PHONY: help install test lint format type-check clean dev setup setup-oauth all-tests local-test
+.PHONY: help install test lint format type-check clean dev setup setup-oauth all-tests local-test lefthook
 
 # デフォルトターゲット
 help: ## このヘルプメッセージを表示
@@ -13,8 +13,9 @@ help: ## このヘルプメッセージを表示
 setup: ## 開発環境をセットアップ
 	@echo "🔧 開発環境をセットアップ中..."
 	uv sync --frozen
-	@echo "📝 pre-commit フックをインストール中..."
-	uv run pre-commit install
+	@echo "📝 lefthook フックをインストール中..."
+	mise install
+	mise exec -- lefthook install
 	@echo "📋 環境変数ファイルをチェック中..."
 	@if [ ! -f .env.test ]; then \
 		echo "📄 .env.test を作成中..."; \
@@ -82,9 +83,9 @@ type-check: ## mypyで型チェック
 quality: lint format-check type-check ## すべての品質チェックを実行
 	@echo "✅ すべての品質チェックが完了しました"
 
-pre-commit: ## pre-commitフックを手動実行
-	@echo "🎯 pre-commitフックを実行中..."
-	uv run pre-commit run --all-files
+lefthook: ## lefthookのpre-commitフックを手動実行
+	@echo "🎯 lefthookのpre-commitフックを実行中..."
+	mise exec -- lefthook run pre-commit --all-files
 
 # 開発
 dev: ## 開発モードでアプリケーションを実行

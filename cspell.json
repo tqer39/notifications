@@ -7,7 +7,6 @@
     ".git",
     ".gitignore",
     ".vscode",
-    ".pre-commit-config.yaml",
     "pyproject.toml"
   ],
   "dictionaryDefinitions": [
@@ -37,6 +36,7 @@
     "fastapi",
     "getsentry",
     "itkq",
+    "lefthook",
     "kentaro",
     "linuxbrew",
     "markdownlint",
