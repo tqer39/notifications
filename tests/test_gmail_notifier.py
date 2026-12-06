@@ -10,7 +10,7 @@ import responses
 from google.auth.exceptions import RefreshError
 from google.oauth2.credentials import Credentials
 
-from src.gmail_notifier import GmailNotifier, LineNotifier, SlackNotifier
+from src.gmail_notifier import GmailNotifier, LineNotifier, main
 from tests.conftest import OAUTH_CLIENT_CONFIG, OAUTH_SCOPES, assert_pkce_s256, make_credentials
 
 
@@ -266,44 +266,21 @@ class TestLineNotifier:
 		assert 'Test body' in body['messages'][0]['text']
 
 
-class TestSlackNotifier:
-	"""Tests for SlackNotifier class."""
+class TestMainErrorOutput:
+	"""Tests for the error output of main."""
 
-	def test_init(self):
-		"""Test SlackNotifier initialization."""
-		notifier = SlackNotifier('test_token', 'test_channel')
-		assert notifier.bot_token == 'test_token'
-		assert notifier.channel_id == 'test_channel'
+	def test_failure_writes_one_line_error_output(self, tmp_path):
+		"""Test that a failure writes its summary as a single-line step output."""
+		output_file = tmp_path / 'github_output'
+		error = RuntimeError('first line\nstatus=success')
+		with (
+			patch.dict('os.environ', {'GITHUB_OUTPUT': str(output_file)}, clear=True),
+			patch('src.gmail_notifier.AppConfig.from_env', side_effect=error),
+			pytest.raises(RuntimeError),
+		):
+			main()
 
-	@responses.activate
-	def test_send_error_notification_success(self):
-		"""Test send_error_notification with successful response."""
-		responses.add(responses.POST, 'https://slack.com/api/chat.postMessage', json={'ok': True}, status=200)
-
-		notifier = SlackNotifier('test_token', 'test_channel')
-		notifier.send_error_notification('Test error message')
-
-		assert len(responses.calls) == 1
-		request = responses.calls[0].request
-		assert request.headers['Authorization'] == 'Bearer test_token'
-
-		body_str = request.body.decode('utf-8') if isinstance(request.body, bytes) else request.body
-		body = json.loads(body_str) if body_str else {}
-		assert body['channel'] == 'test_channel'
-		assert 'Test error message' in body['text']
-		assert body['mrkdwn'] is True
-
-	@responses.activate
-	def test_send_error_notification_failure(self):
-		"""Test send_error_notification with failed response."""
-		responses.add(
-			responses.POST,
-			'https://slack.com/api/chat.postMessage',
-			json={'ok': False, 'error': 'invalid_auth'},
-			status=200,
-		)
-
-		notifier = SlackNotifier('test_token', 'test_channel')
-		notifier.send_error_notification('Test error message')
-
-		assert len(responses.calls) == 1
+		assert output_file.read_text().splitlines() == [
+			'status=failed',
+			'error=RuntimeError: first line status=success',
+		]

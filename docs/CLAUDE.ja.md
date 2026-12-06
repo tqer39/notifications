@@ -27,12 +27,12 @@ notifications/
 ├── src/                     # ソースコード
 │   ├── __init__.py
 │   ├── gmail_notifier.py    # Gmail + LINE 通知ロジック
-│   └── slack_error_handler.py  # Slack エラー通知
+│   └── discord_failure_notifier.py  # Discord への失敗・復旧通知
 ├── tests/                   # テストコード
 │   ├── __init__.py
 │   ├── conftest.py
 │   ├── test_gmail_notifier.py
-│   └── test_slack_error_handler.py
+│   └── test_discord_failure_notifier.py
 ├── scripts/                 # 開発用スクリプト
 │   ├── test_local.py        # ローカル統合テスト
 │   └── run_tests.sh         # テストランナー
@@ -104,8 +104,7 @@ uv run python scripts/test_local.py
 | `LINE_CHANNEL_ACCESS_TOKEN_SANDBOX` | LINE Messaging API サンドボックスチャンネルトークン | LINE Developers Console |
 | `LINE_USER_ID` | 通知送信先のLINEユーザーID | LINE Official Account Manager |
 | `LINE_USER_ID_SANDBOX` | サンドボックス通知送信先のLINEユーザーID | LINE Official Account Manager |
-| `SLACK_BOT_TOKEN` | Slack ボットトークン（エラー通知用） | Slack API |
-| `SLACK_CHANNEL_ID` | Slack チャンネルID | Slack |
+| `DISCORD_WEBHOOK_URL` | Discord の Webhook URL（失敗・復旧の通知用） | Discord のチャンネル設定（連携サービス → ウェブフック） |
 
 ### Gmail API設定
 
@@ -272,7 +271,7 @@ pre-commit run <hook-id>
 
 - 環境変数の自動読み込み
 - 別々のLINEチャンネルを使用したテスト用サンドボックスモードのサポート
-- Google、LINE、Slack API用の型安全な設定クラスを提供
+- Google、LINE API用の型安全な設定クラスを提供
 - 環境変数選択による本番環境とサンドボックス環境の両方の処理
 
 ### Gmail統合
@@ -289,24 +288,26 @@ pre-commit run <hook-id>
 - メール件名、送信者、本文を含む
 - 配信失敗時のエラーハンドリング
 
-### Slack統合
+### Discord統合
 
-- エラー通知のみ
-- ワークフローの詳細とエラーメッセージを含む
-- トラブルシューティング用のGitHub Actionsリンク
+- `src/discord_failure_notifier.py` を定期実行の最後に毎回動かす（`workflow_dispatch` は対象外）
+- 通知するのは、2 回連続で失敗したとき、その後 21 回失敗が続くごと、復旧したときの 1 回だけ
+- 連続失敗の回数は GitHub API（`actions: read`）で数えるので、状態を保存しない
+- 標準ライブラリだけで動くので、依存のインストールに失敗しても通知できる
+- ステップを失敗させず、Webhook URL をログに出さない
 
 ### エラーハンドリング
 
 - 包括的なtry-catchブロック
 - 詳細なエラーログ
-- 失敗時のSlack通知
+- 失敗が続いたときと復旧したときの Discord 通知
 - デバッグ用のGitHub Actions出力
 
 ## 参考資料
 
 - [Gmail API Documentation](https://developers.google.com/gmail/api)
 - [LINE Messaging API Documentation](https://developers.line.biz/en/reference/messaging-api/)
-- [Slack API Documentation](https://api.slack.com/)
+- [Discord Webhook Documentation](https://discord.com/developers/docs/resources/webhook)
 - [GitHub Actions Documentation](https://docs.github.com/en/actions)
 
 ## 開発日誌

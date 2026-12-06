@@ -198,30 +198,6 @@ class LineNotifier:
 		print(f'LINE notification sent successfully for email: {email_content["id"]}')
 
 
-class SlackNotifier:
-	"""Slack notification handler."""
-
-	def __init__(self, bot_token: str, channel_id: str):
-		"""Initialize Slack notifier."""
-		self.bot_token = bot_token
-		self.channel_id = channel_id
-
-	def send_error_notification(self, message: str) -> None:
-		"""Send error notification to Slack."""
-		url = 'https://slack.com/api/chat.postMessage'
-		headers = {'Content-Type': 'application/json', 'Authorization': f'Bearer {self.bot_token}'}
-
-		data = {'channel': self.channel_id, 'text': f'⚠️ Gmail to LINE Notification Failed\n\n{message}', 'mrkdwn': True}
-
-		response = requests.post(url, headers=headers, json=data)
-		response_data = response.json()
-
-		if not response_data.get('ok'):
-			print(f'Failed to send Slack notification: {response_data.get("error")}')
-		else:
-			print('Slack notification sent successfully')
-
-
 def main() -> None:
 	"""Main function to process Gmail notifications."""
 	try:
@@ -260,15 +236,19 @@ def main() -> None:
 
 	except Exception as e:
 		print(f'Error in main process: {str(e)}')
+		# Passed to the Discord failure notification. One line, so it cannot add other outputs.
+		error_summary = ' '.join(f'{type(e).__name__}: {e}'.split())
 		try:
 			config = AppConfig.from_env()
 			status_msg = f'failed{config.get_status_suffix()}'
 			with open(config.github_output_file, 'a') as f:
 				f.write(f'status={status_msg}\n')
+				f.write(f'error={error_summary}\n')
 		except Exception:
 			# Fallback if config loading fails
 			with open(os.environ.get('GITHUB_OUTPUT', '/dev/null'), 'a') as f:
 				f.write('status=failed\n')
+				f.write(f'error={error_summary}\n')
 		raise
 
 

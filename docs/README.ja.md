@@ -8,7 +8,7 @@
   - Gmail で "Family/お荷物滞留お知らせメール" ラベルが付いた未読メールを監視
   - 新しいメールが見つかったら LINE に通知を送信
   - 処理済みのメールを既読にマーク
-  - 失敗時は Slack に通知を送信
+  - 定期実行の失敗が続いたときと、復旧したときに Discord へ通知を送信
 
 ## セットアップ
 
@@ -27,12 +27,42 @@
    - 通知送信先の LINE ユーザー ID
    - LINE Developers Console から取得可能
 
-4. **SLACK_BOT_TOKEN**
-   - エラー通知用の Slack ボットトークン
-   - 必要なスコープ: `chat:write`
+4. **DISCORD_WEBHOOK_URL**
+   - 失敗と復旧を通知する Discord の Webhook URL
+   - 作り方は「Discord の失敗通知の設定」を参照
 
-5. **SLACK_CHANNEL_ID**
-   - エラー通知を送信する Slack チャンネル ID
+### Discord の失敗通知の設定
+
+1. Discord でサーバーを開き、「サーバー設定」→「連携サービス」→「ウェブフック」を開く（「ウェブフックの管理」権限が必要）
+2. 「新しいウェブフック」を押し、名前と通知先のチャンネルを選ぶ
+3. 「ウェブフック URL をコピー」を押す
+4. GitHub リポジトリの Settings → Secrets and variables → Actions で「New repository secret」を押し、
+   Name に `DISCORD_WEBHOOK_URL`、Secret にコピーした URL を入れて保存する
+
+GitHub CLI でも登録できます。URL はプロンプトに貼り付け、シェルの履歴に残さないでください。
+
+```bash
+gh secret set DISCORD_WEBHOOK_URL
+```
+
+Webhook URL を知っている人は誰でもそのチャンネルに投稿できます。コミットやログに書かないでください。
+漏れた場合は Discord で Webhook を削除して作り直します。
+
+Secret が空のときは、ワークフローは警告を出すだけで通知を送りません。
+
+### 通知の条件
+
+埋もれないように、通知は次のときだけ送ります。対象は `main` の定期実行です。
+
+| 状況 | 通知 |
+|------|------|
+| 成功の後の 1 回目の失敗 | なし（一時的な失敗が多いため） |
+| 2 回連続の失敗 | 失敗の通知 |
+| 失敗が続いている間 | なし。ただし 21 回（約 1 週間）ごとに再通知 |
+| 2 回以上連続で失敗した後の成功 | 復旧の通知を 1 回 |
+
+失敗の通知には、連続で失敗した回数、失敗した実行へのリンク、失敗したステップ、エラーの要点が入ります。
+手動実行（`workflow_dispatch`。sandbox を含む）は回数に数えず、通知もしません。
 
 ### ワークフローの実行
 
@@ -147,7 +177,7 @@ notifications/
 ├── .github/workflows/    # GitHub Actions ワークフロー
 ├── src/                  # ソースコード
 │   ├── gmail_notifier.py
-│   └── slack_error_handler.py
+│   └── discord_failure_notifier.py
 ├── tests/                # テストコード
 ├── scripts/              # 開発用スクリプト
 │   ├── setup_oauth.py    # OAuth トークン生成
@@ -165,7 +195,7 @@ notifications/
 | Gmail API 認証エラー | `uv run python scripts/setup_oauth.py` でトークンを再生成 |
 | "Request had insufficient authentication scopes" エラー | トークンが readonly スコープです。modify スコープで再生成が必要 |
 | LINE 通知が届かない | チャンネルアクセストークンとユーザー ID を確認 |
-| Slack エラー通知が失敗 | ボットトークンが `chat:write` スコープを持っているか確認 |
+| Discord の通知が届かない | 「Notify to Discord」ステップの警告を確認。`DISCORD_WEBHOOK_URL` が設定されていて、Webhook が Discord に残っているか確認 |
 | メールが見つからない | メールに "Family/お荷物滞留お知らせメール" ラベルがあり、未読であることを確認 |
 
 ## ライセンス

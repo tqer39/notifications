@@ -29,12 +29,12 @@ notifications/
 ├── src/                     # Source code
 │   ├── __init__.py
 │   ├── gmail_notifier.py    # Gmail + LINE notification logic
-│   └── slack_error_handler.py  # Slack error notifications
+│   └── discord_failure_notifier.py  # Discord failure/recovery notifications
 ├── tests/                   # Test files
 │   ├── __init__.py
 │   ├── conftest.py
 │   ├── test_gmail_notifier.py
-│   └── test_slack_error_handler.py
+│   └── test_discord_failure_notifier.py
 ├── scripts/                 # Development scripts
 │   ├── test_local.py        # Local integration testing
 │   └── run_tests.sh         # Test runner
@@ -106,8 +106,7 @@ This project uses the following APIs:
 | `LINE_CHANNEL_ACCESS_TOKEN_SANDBOX` | LINE Messaging API sandbox channel token | LINE Developers Console |
 | `LINE_USER_ID` | LINE user ID for notifications | LINE Official Account Manager |
 | `LINE_USER_ID_SANDBOX` | LINE user ID for sandbox notifications | LINE Official Account Manager |
-| `SLACK_BOT_TOKEN` | Slack bot token (for error notifications) | Slack API |
-| `SLACK_CHANNEL_ID` | Slack channel ID | Slack |
+| `DISCORD_WEBHOOK_URL` | Discord webhook URL (for failure and recovery notifications) | Discord channel settings (Integrations → Webhooks) |
 
 ### Gmail API Setup
 
@@ -274,7 +273,7 @@ The application uses a centralized configuration system (`src/config.py`) that:
 
 - Loads environment variables automatically
 - Supports sandbox mode for testing with separate LINE channels
-- Provides type-safe configuration classes for Google, LINE, and Slack APIs
+- Provides type-safe configuration classes for Google and LINE APIs
 - Handles both production and sandbox environments through environment variable selection
 
 ### Gmail Integration
@@ -291,17 +290,19 @@ The application uses a centralized configuration system (`src/config.py`) that:
 - Includes email subject, sender, and body
 - Error handling for failed deliveries
 
-### Slack Integration
+### Discord Integration
 
-- Error notifications only
-- Includes workflow details and error messages
-- Links to GitHub Actions for troubleshooting
+- `src/discord_failure_notifier.py` runs at the end of every scheduled run (not for `workflow_dispatch`)
+- Notifies only on the 2nd consecutive failure, as a reminder every 21 further failures, and once on recovery
+- Counts consecutive failures with the GitHub API (`actions: read`), so it keeps no state
+- Uses only the standard library, so it works even when dependency installation fails
+- Never fails the step and never prints the webhook URL
 
 ### Error Handling
 
 - Comprehensive try-catch blocks
 - Detailed error logging
-- Slack notifications for failures
+- Discord notifications for repeated failures and recovery
 - GitHub Actions output for debugging
 
 ## Mock Testing Strategy
@@ -318,11 +319,11 @@ The application uses a centralized configuration system (`src/config.py`) that:
 - Tests both success and error scenarios
 - Validates message formatting
 
-### Slack API Mocking
+### Discord / GitHub API Mocking
 
-- Mocks error notification sending
-- Tests proper error message formatting
-- Validates channel and token usage
+- Replaces `_request_json` of `src/discord_failure_notifier.py` with a fake
+- Tests when to notify, the message format and the webhook request
+- Verifies that the webhook URL is not printed
 
 ## Development Workflow
 
@@ -338,7 +339,7 @@ The application uses a centralized configuration system (`src/config.py`) that:
 
 - [Gmail API Documentation](https://developers.google.com/gmail/api)
 - [LINE Messaging API Documentation](https://developers.line.biz/en/reference/messaging-api/)
-- [Slack API Documentation](https://api.slack.com/)
+- [Discord Webhook Documentation](https://discord.com/developers/docs/resources/webhook)
 - [GitHub Actions Documentation](https://docs.github.com/en/actions)
 - [pytest Documentation](https://docs.pytest.org/)
 - [ruff Documentation](https://docs.astral.sh/ruff/)
@@ -354,7 +355,7 @@ The application uses a centralized configuration system (`src/config.py`) that:
 ## Monitoring and Alerts
 
 - GitHub Actions workflow status
-- Slack error notifications
+- Discord notifications for repeated failures and recovery
 - Email processing logs
 - API rate limit monitoring
 
