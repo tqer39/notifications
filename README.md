@@ -138,7 +138,7 @@ Failures of scheduled runs are reported to a Discord channel through a webhook.
    ```
 
 Anyone who knows the webhook URL can post to the channel. Do not commit it or paste it into logs.
-If it leaks, delete the webhook in Discord and create a new one.
+If it leaks, delete the webhook in Discord, create a new one and update the `DISCORD_WEBHOOK_URL` secret with the new URL.
 
 If the secret is empty, the workflow only prints a warning and no notification is sent.
 
@@ -246,6 +246,12 @@ Discord notifications are deliberately rare, so that they are not ignored:
 
 The failure notification contains the number of consecutive failures, a link to the failed run,
 the failed step and a summary of the error.
+
+A run that ended without success counts as a failure. This includes `cancelled`, because a run that
+hits the job timeout ends as `cancelled`.
+
+Exception: if the run history cannot be read from the GitHub API, every failed run is notified
+without the number of consecutive failures (even the first one), because staying silent is worse.
 Manual runs (`workflow_dispatch`, including sandbox mode) are neither counted nor notified.
 
 ## Monitoring

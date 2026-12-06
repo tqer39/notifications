@@ -52,6 +52,7 @@ def count_previous_failures(repo: str, workflow_file: str, branch: str, token: s
 	"""Count scheduled runs that completed without success since the last successful one.
 
 	The current run is still in progress, so it is not included.
+	Cancelled runs are counted on purpose: a run that hits the job timeout ends as 'cancelled'.
 	"""
 	path = f'/repos/{repo}/actions/workflows/{workflow_file}/runs'
 	base = {'branch': branch, 'event': 'schedule', 'per_page': '1'}
