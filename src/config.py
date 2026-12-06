@@ -56,30 +56,6 @@ class LineConfig:
 
 
 @dataclass
-class SlackConfig:
-	"""Slack API configuration."""
-
-	bot_token: str
-	channel_id: str
-
-	@classmethod
-	def from_env(cls) -> 'SlackConfig':
-		"""Create SlackConfig from environment variables."""
-		bot_token = os.environ.get('SLACK_BOT_TOKEN')
-		channel_id = os.environ.get('SLACK_CHANNEL_ID')
-
-		if not bot_token:
-			raise ValueError('Environment variable SLACK_BOT_TOKEN is required')
-		if not channel_id:
-			raise ValueError('Environment variable SLACK_CHANNEL_ID is required')
-
-		return cls(
-			bot_token=bot_token,
-			channel_id=channel_id,
-		)
-
-
-@dataclass
 class AppConfig:
 	"""Application configuration."""
 
@@ -89,7 +65,6 @@ class AppConfig:
 
 	google: GoogleConfig
 	line: LineConfig
-	slack: SlackConfig
 
 	@classmethod
 	def from_env(cls) -> 'AppConfig':
@@ -102,7 +77,6 @@ class AppConfig:
 			gmail_label='Family/お荷物滞留お知らせメール',
 			google=GoogleConfig.from_env(),
 			line=LineConfig.from_env(sandbox_mode=sandbox_mode),
-			slack=SlackConfig.from_env(),
 		)
 
 	def get_status_suffix(self) -> str:

@@ -57,10 +57,6 @@ MOCK_LINE_SUCCESS_RESPONSE = {'message': 'ok'}
 
 MOCK_LINE_ERROR_RESPONSE = {'message': 'Invalid channel access token'}
 
-# Slack API モックデータ
-MOCK_SLACK_SUCCESS_RESPONSE = {'ok': True, 'channel': 'C1234567890', 'ts': '1234567890.123456'}
-
-MOCK_SLACK_ERROR_RESPONSE = {'ok': False, 'error': 'channel_not_found'}
 
 # テスト用認証情報
 MOCK_GOOGLE_CREDENTIALS = json.dumps(
@@ -102,8 +98,6 @@ def get_mock_env_vars() -> dict[str, str]:
 		'GOOGLE_OAUTH_TOKEN': mock_token,
 		'LINE_CHANNEL_ACCESS_TOKEN': 'test_line_channel_token',
 		'LINE_USER_ID': 'U1234567890abcdef',
-		'SLACK_BOT_TOKEN': 'xoxb-test-slack-bot-token',
-		'SLACK_CHANNEL_ID': 'C1234567890',
 		'GITHUB_OUTPUT': '/tmp/test_github_output',
 		'GITHUB_REPOSITORY': 'test-user/test-repo',
 		'GITHUB_RUN_ID': '987654321',

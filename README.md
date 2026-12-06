@@ -9,7 +9,7 @@ A GitHub Actions workflow that monitors Gmail for specific labeled emails and se
 - **Gmail Monitoring**: Automatically checks for unread emails with "Family/お荷物滞留お知らせメール" label
 - **LINE Notifications**: Sends email content to LINE when new messages are found
 - **Email Management**: Marks processed emails as read to avoid duplicate notifications
-- **Error Handling**: Sends Slack notifications on workflow failures
+- **Error Handling**: Sends a Discord notification when scheduled runs keep failing, and when they recover
 - **Flexible Execution**: Runs at scheduled times (7:00, 12:00, 17:00 JST) or can be triggered manually
 
 ## Quick Start
@@ -18,7 +18,7 @@ A GitHub Actions workflow that monitors Gmail for specific labeled emails and se
 
 - Google account with Gmail API enabled
 - LINE Developers account with Messaging API channel
-- Slack workspace with bot token (for error notifications)
+- Discord server where you can create a webhook (for failure notifications)
 - GitHub repository with Actions enabled
 
 ### Setup
@@ -39,8 +39,7 @@ A GitHub Actions workflow that monitors Gmail for specific labeled emails and se
    | `GOOGLE_OAUTH_TOKEN` | Google OAuth 2.0 credentials token (base64 encoded) |
    | `LINE_CHANNEL_ACCESS_TOKEN` | LINE Messaging API channel token |
    | `LINE_USER_ID` | Target LINE user ID |
-   | `SLACK_BOT_TOKEN` | Slack bot token (xoxb-...) |
-   | `SLACK_CHANNEL_ID` | Slack channel ID (C...) |
+   | `DISCORD_WEBHOOK_URL` | Discord webhook URL for failure notifications (see [Discord Setup](#discord-setup-failure-notifications)) |
 
 3. **Deploy**
 
@@ -117,21 +116,31 @@ A GitHub Actions workflow that monitors Gmail for specific labeled emails and se
    - Channel access token: Found in the Messaging API tab
    - User ID: Use LINE Official Account Manager or API to get your user ID
 
-### Slack Setup (Optional)
+### Discord Setup (Failure Notifications)
 
-1. **Create a Slack App**
-   - Go to [Slack API](https://api.slack.com/apps)
-   - Create a new app for your workspace
+Failures of scheduled runs are reported to a Discord channel through a webhook.
 
-2. **Configure Bot Token**
-   - Add OAuth scope: `chat:write`
-   - Install app to workspace
-   - Copy the bot token (xoxb-...)
+1. **Create a Webhook**
+   - In Discord, open the server and choose **Server Settings** → **Integrations** → **Webhooks**
+     (you need the "Manage Webhooks" permission)
+   - Click **New Webhook**, then choose a name and the channel that should receive the notifications
+   - Click **Copy Webhook URL**
 
-3. **Get Channel ID**
-   - Right-click on the target channel
-   - View channel details
-   - Copy the channel ID
+2. **Register the GitHub Secret**
+   - In the GitHub repository, open **Settings** → **Secrets and variables** → **Actions**
+   - Click **New repository secret**
+   - Name: `DISCORD_WEBHOOK_URL`, Secret: the copied webhook URL
+
+   Or with the GitHub CLI (paste the URL when prompted, so it is not left in the shell history):
+
+   ```bash
+   gh secret set DISCORD_WEBHOOK_URL
+   ```
+
+Anyone who knows the webhook URL can post to the channel. Do not commit it or paste it into logs.
+If it leaks, delete the webhook in Discord, create a new one and update the `DISCORD_WEBHOOK_URL` secret with the new URL.
+
+If the secret is empty, the workflow only prints a warning and no notification is sent.
 
 ## Development
 
@@ -174,12 +183,12 @@ notifications/
 ├── src/                     # Source code
 │   ├── __init__.py
 │   ├── gmail_notifier.py    # Gmail and LINE notification logic
-│   └── slack_error_handler.py
+│   └── discord_failure_notifier.py  # Failure and recovery notifications to Discord
 ├── tests/                   # Test files
 │   ├── __init__.py
 │   ├── conftest.py
 │   ├── test_gmail_notifier.py
-│   └── test_slack_error_handler.py
+│   └── test_discord_failure_notifier.py
 ├── scripts/                 # Development scripts
 │   ├── setup_oauth.py       # OAuth token generation
 │   ├── check_local_token.py # Token permissions checker
@@ -223,8 +232,34 @@ For detailed testing instructions, see [TESTING.md](TESTING.md).
 If any step fails:
 
 1. The workflow reports failure
-2. Slack notification is sent with error details
-3. Email remains unread for next execution
+2. Email remains unread for next execution
+3. A Discord notification is sent only when the failure repeats (see below)
+
+Discord notifications are deliberately rare, so that they are not ignored:
+
+| Situation (scheduled runs on `main`) | Notification |
+|--------------------------------------|--------------|
+| First failure after a success | None (often transient) |
+| 2nd consecutive failure | Failure notification |
+| Failure continues | None, except a reminder every 21 runs (about a week) |
+| Success after 2 or more consecutive failures | Recovery notification, once |
+
+The failure notification contains the number of consecutive failures, a link to the failed run,
+the failed step and a summary of the error.
+
+A run that ended without success counts as a failure, in the history and for the current run alike.
+This includes `cancelled`, because a run that hits the job timeout ends as `cancelled`.
+The notification runs in a separate job (`notify-failure`), so it also runs after a cancelled or timed-out run.
+
+Re-runs are handled as follows:
+
+- A re-run is compared with the previous attempt of the same run. If the result is the same, nothing is sent.
+  If a notified failure is fixed by a successful re-run, the recovery is notified.
+- A re-run of an old run (a newer scheduled run exists) is never notified, because the newer runs decide the current state.
+
+Exception: if the run history cannot be read from the GitHub API, every failed run is notified
+without the number of consecutive failures (even the first one), because staying silent is worse.
+Manual runs (`workflow_dispatch`, including sandbox mode) are neither counted nor notified.
 
 ## Monitoring
 
@@ -237,7 +272,7 @@ If any step fails:
 ### Notifications
 
 - **Success**: LINE message with email content
-- **Failure**: Slack message with error details and workflow link
+- **Repeated failure / recovery**: Discord message with the number of consecutive failures, error summary and workflow link
 
 ## Troubleshooting
 
@@ -248,7 +283,7 @@ If any step fails:
 | Gmail API authentication fails | Regenerate token with `uv run python scripts/setup_oauth.py` |
 | "Request had insufficient authentication scopes" error | Token has readonly scope. Regenerate with modify scope |
 | LINE notification not received | Verify channel access token and user ID |
-| Slack error notification fails | Confirm bot token has `chat:write` scope |
+| Discord notification not received | Check the warnings of the "Notify to Discord" step. Confirm `DISCORD_WEBHOOK_URL` is set and the webhook still exists in Discord |
 | No emails found | Ensure emails have "Family/お荷物滞留お知らせメール" label and are unread |
 
 ### Debug Steps
@@ -256,7 +291,7 @@ If any step fails:
 1. Check GitHub Actions logs
 2. Verify all secrets are correctly set
 3. Test with `make local-test` for local debugging
-4. Review error messages in Slack notifications
+4. Review error messages in Discord notifications
 5. Regenerate OAuth token if authentication fails
 
 ## Contributing

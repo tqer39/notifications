@@ -14,14 +14,23 @@ on:
         default: true
         type: boolean
 
+permissions:
+  contents: read
+
 jobs:
   notify:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      error: ${{ steps.gmail_check.outputs.error }}
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
 
       - name: Install uv
         uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
@@ -43,14 +52,32 @@ jobs:
           LINE_CHANNEL_ACCESS_TOKEN_SANDBOX: ${{ secrets.LINE_CHANNEL_ACCESS_TOKEN_SANDBOX }}
           LINE_USER_ID: ${{ secrets.LINE_USER_ID }}
           LINE_USER_ID_SANDBOX: ${{ secrets.LINE_USER_ID_SANDBOX }}
-          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
-          SLACK_CHANNEL_ID: ${{ secrets.SLACK_CHANNEL_ID }}
           SANDBOX_MODE: ${{ (github.event_name == 'workflow_dispatch' && inputs.sandbox == true) && 'true' || 'false' }}
         run: uv run --no-dev python -m src.gmail_notifier
 
-      - name: Notify to Slack on failure
-        if: failure()
+  notify-failure:
+    needs: notify
+    # 別ジョブにして、notify がキャンセル（タイムアウトを含む）で終わったときも動かす。
+    # 手動実行（sandbox を含む）は実行した本人が結果を見るので、連続失敗の判定と通知の対象にしない
+    if: ${{ always() && github.event_name == 'schedule' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      # 連続失敗の判定で、このワークフローの過去の実行を読む
+      actions: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Notify to Discord on repeated failure or recovery
         env:
-          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
-          SLACK_CHANNEL_ID: ${{ secrets.SLACK_CHANNEL_ID }}
-        run: uv run --no-dev python -m src.slack_error_handler
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          GITHUB_TOKEN: ${{ github.token }}
+          JOB_RESULT: ${{ needs.notify.result }}
+          ERROR_SUMMARY: ${{ needs.notify.outputs.error }}
+        # 依存のインストールに失敗したときも通知できるよう、uv を使わず標準ライブラリだけで動かす
+        run: python3 -m src.discord_failure_notifier

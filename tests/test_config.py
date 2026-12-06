@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 import pytest
 
-from src.config import AppConfig, GoogleConfig, LineConfig, SlackConfig
+from src.config import AppConfig, GoogleConfig, LineConfig
 
 
 class TestGoogleConfig:
@@ -72,29 +72,6 @@ class TestLineConfig:
 			LineConfig.from_env(sandbox_mode=False)
 
 
-class TestSlackConfig:
-	"""Tests for SlackConfig."""
-
-	@patch.dict(os.environ, {'SLACK_BOT_TOKEN': 'test_token', 'SLACK_CHANNEL_ID': 'test_channel'})
-	def test_from_env_with_values(self):
-		"""Test SlackConfig.from_env with environment variables set."""
-		config = SlackConfig.from_env()
-		assert config.bot_token == 'test_token'
-		assert config.channel_id == 'test_channel'
-
-	@patch.dict(os.environ, {}, clear=True)
-	def test_from_env_missing_token(self):
-		"""Test SlackConfig.from_env with missing bot token."""
-		with pytest.raises(ValueError, match='Environment variable SLACK_BOT_TOKEN is required'):
-			SlackConfig.from_env()
-
-	@patch.dict(os.environ, {'SLACK_BOT_TOKEN': 'token'}, clear=True)
-	def test_from_env_missing_channel_id(self):
-		"""Test SlackConfig.from_env with missing channel ID."""
-		with pytest.raises(ValueError, match='Environment variable SLACK_CHANNEL_ID is required'):
-			SlackConfig.from_env()
-
-
 class TestAppConfig:
 	"""Tests for AppConfig."""
 
@@ -105,8 +82,6 @@ class TestAppConfig:
 			'GITHUB_OUTPUT': '/tmp/output',
 			'LINE_CHANNEL_ACCESS_TOKEN': 'prod_token',
 			'LINE_USER_ID': 'prod_user',
-			'SLACK_BOT_TOKEN': 'slack_token',
-			'SLACK_CHANNEL_ID': 'slack_channel',
 		},
 	)
 	def test_from_env_production_mode(self):
@@ -124,8 +99,6 @@ class TestAppConfig:
 			'SANDBOX_MODE': 'true',
 			'LINE_CHANNEL_ACCESS_TOKEN_SANDBOX': 'sandbox_token',
 			'LINE_USER_ID_SANDBOX': 'sandbox_user',
-			'SLACK_BOT_TOKEN': 'slack_token',
-			'SLACK_CHANNEL_ID': 'slack_channel',
 		},
 		clear=True,
 	)
@@ -143,8 +116,6 @@ class TestAppConfig:
 			'SANDBOX_MODE': 'false',
 			'LINE_CHANNEL_ACCESS_TOKEN': 'token',
 			'LINE_USER_ID': 'user',
-			'SLACK_BOT_TOKEN': 'slack_token',
-			'SLACK_CHANNEL_ID': 'slack_channel',
 		},
 	)
 	def test_get_status_suffix_production(self):
@@ -158,8 +129,6 @@ class TestAppConfig:
 			'SANDBOX_MODE': 'true',
 			'LINE_CHANNEL_ACCESS_TOKEN_SANDBOX': 'token',
 			'LINE_USER_ID_SANDBOX': 'user',
-			'SLACK_BOT_TOKEN': 'slack_token',
-			'SLACK_CHANNEL_ID': 'slack_channel',
 		},
 	)
 	def test_get_status_suffix_sandbox(self):
@@ -173,8 +142,6 @@ class TestAppConfig:
 			'SANDBOX_MODE': 'false',
 			'LINE_CHANNEL_ACCESS_TOKEN': 'token',
 			'LINE_USER_ID': 'user',
-			'SLACK_BOT_TOKEN': 'slack_token',
-			'SLACK_CHANNEL_ID': 'slack_channel',
 		},
 	)
 	def test_get_mode_display_production(self):
@@ -188,8 +155,6 @@ class TestAppConfig:
 			'SANDBOX_MODE': 'true',
 			'LINE_CHANNEL_ACCESS_TOKEN_SANDBOX': 'token',
 			'LINE_USER_ID_SANDBOX': 'user',
-			'SLACK_BOT_TOKEN': 'slack_token',
-			'SLACK_CHANNEL_ID': 'slack_channel',
 		},
 	)
 	def test_get_mode_display_sandbox(self):

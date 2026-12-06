@@ -13,7 +13,7 @@ from unittest.mock import MagicMock, patch
 project_root = Path(__file__).parent.parent
 sys.path.insert(0, str(project_root))
 
-from src.gmail_notifier import GmailNotifier, LineNotifier, SlackNotifier  # noqa: E402
+from src.gmail_notifier import GmailNotifier, LineNotifier  # noqa: E402
 
 
 def load_test_env() -> None:
@@ -101,30 +101,6 @@ def test_line_notifier(email_content: dict[str, Any]) -> None:
 		print(f'   📋 データ: {json.dumps(call_args.kwargs.get("json", {}), ensure_ascii=False, indent=2)}')
 
 
-def test_slack_notifier() -> None:
-	"""Slack通知のテスト"""
-	print('\n💬 Slack通知のテスト開始...')
-
-	with patch('requests.post') as mock_post:
-		mock_response = MagicMock()
-		mock_response.status_code = 200
-		mock_response.json.return_value = {'ok': True}
-		mock_post.return_value = mock_response
-
-		notifier = SlackNotifier(os.environ['SLACK_BOT_TOKEN'], os.environ['SLACK_CHANNEL_ID'])
-
-		test_message = 'テストエラーメッセージ'
-		notifier.send_error_notification(test_message)
-
-		# リクエスト内容確認
-		assert mock_post.called
-		call_args = mock_post.call_args
-
-		print('✅ Slack通知送信成功')
-		print(f'   🔗 URL: {call_args[0][0] if call_args[0] else "https://slack.com/api/chat.postMessage"}')
-		print(f'   📋 データ: {json.dumps(call_args.kwargs.get("json", {}), ensure_ascii=False, indent=2)}')
-
-
 def test_main_workflow() -> None:
 	"""メインワークフローのテスト"""
 	print('\n🔄 メインワークフロー統合テスト...')
@@ -201,9 +177,6 @@ def main() -> None:
 				'body': 'ダミーテスト本文',
 			}
 			test_line_notifier(email_content)
-
-		# Slack通知テスト
-		test_slack_notifier()
 
 		# 統合テスト
 		test_main_workflow()

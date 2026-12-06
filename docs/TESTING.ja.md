@@ -77,7 +77,7 @@ uv run pytest tests/test_gmail_notifier.py::TestGmailNotifier::test_init
 
 - Gmail API 操作のテスト
 - LINE Messaging API 操作のテスト
-- Slack API 操作のテスト
+- Discord の失敗通知のテスト（通知する条件、本文、Webhook へのリクエスト）
 - エラーハンドリングのテスト
 
 #### 2. 静的解析
@@ -102,7 +102,7 @@ uv run python scripts/test_local.py
 
 **テスト内容:**
 
-- Gmail → LINE → Slack の完全なワークフローテスト
+- Gmail → LINE の完全なワークフローテスト
 - 環境変数の読み込みテスト
 - GitHub Actions出力ファイルのテスト
 
@@ -163,7 +163,7 @@ uv sync --frozen
 現在のテストカバレッジ目標:
 
 - **src/gmail_notifier.py**: 90%以上
-- **src/slack_error_handler.py**: 90%以上
+- **src/discord_failure_notifier.py**: 90%以上
 - **全体**: 85%以上
 
 カバレッジレポートの確認:
@@ -197,7 +197,7 @@ open htmlcov/index.html
 
 1. **Gmail API**: 専用のテストアカウントを使用
 2. **LINE API**: 開発者向けテストチャンネルを使用
-3. **Slack API**: 開発専用ワークスペースを使用
+3. **Discord**: テスト専用チャンネルの Webhook を使用
 
 **重要**: 本番アカウントでの直接テストは禁止
 

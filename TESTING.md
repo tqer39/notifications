@@ -79,7 +79,7 @@ uv run pytest tests/test_gmail_notifier.py::TestGmailNotifier::test_init
 
 - Gmail API operations testing
 - LINE Messaging API operations testing
-- Slack API operations testing
+- Discord failure notification testing (when to notify, message, webhook request)
 - Error handling testing
 
 #### 2. Static Analysis
@@ -104,7 +104,7 @@ uv run python scripts/test_local.py
 
 **Test Coverage:**
 
-- Complete Gmail → LINE → Slack workflow testing
+- Complete Gmail → LINE workflow testing
 - Environment variable loading testing
 - GitHub Actions output file testing
 
@@ -165,7 +165,7 @@ uv sync --frozen
 Current test coverage targets:
 
 - **src/gmail_notifier.py**: 90%+
-- **src/slack_error_handler.py**: 90%+
+- **src/discord_failure_notifier.py**: 90%+
 - **Overall**: 85%+
 
 View coverage report:
@@ -199,7 +199,7 @@ Only test with actual APIs in these cases:
 
 1. **Gmail API**: Use dedicated test account
 2. **LINE API**: Use developer test channel
-3. **Slack API**: Use development-only workspace
+3. **Discord**: Use a webhook of a test-only channel
 
 **Important**: Direct testing with production accounts is prohibited
 
@@ -247,7 +247,7 @@ markers = [
 
 - **Gmail API**: Mocked using `tests/fixtures/mock_data.py`
 - **LINE API**: HTTP requests mocked with success/error responses
-- **Slack API**: HTTP requests mocked with appropriate responses
+- **Discord webhook / GitHub API**: The HTTP helper of `src/discord_failure_notifier.py` is replaced with a fake
 - **Environment Variables**: Test-specific values in `.env.test`
 
 ### Code Quality Tools
