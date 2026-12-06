@@ -1,44 +1,50 @@
 # Lefthook configuration.
 # See https://lefthook.dev/configuration/ for details.
 #
-# バイナリのツール（lefthook、yamllint、actionlint、shellcheck、node）は mise が入れる。
-# Node 製のツールは版を固定して npx で呼ぶ。
+# バイナリのツール（lefthook、yamllint、actionlint、shellcheck、node、uv）は mise が入れる。
+# pre-commit-hooks は元と同じ版の実装を uvx で、Node 製のツールは版を固定して npx で呼ぶ。
+
+# mise を有効にしていないシェルからのコミットでも、mise のツールに PATH を通す
+lefthook: mise exec -- lefthook
+
 pre-commit:
   # ファイルを書き換えるフックが終わってから、次のフックが同じファイルを読む
   parallel: false
+  # pre-commit と同じく、フックがファイルを書き換えたら失敗にする。書き換えは自動では stage しない
+  fail_on_changes: always
   commands:
-    # ── セーフティ系 (pre-commit-hooks 相当) ──
+    # ── セーフティ系 (pre-commit-hooks v6.0.0) ──
     check-added-large-files:
-      run: scripts/lint/check-added-large-files.sh --max-kb=512 {staged_files}
+      run: uvx --from pre-commit-hooks==6.0.0 check-added-large-files --maxkb=512 {staged_files}
     check-json:
       glob: '*.json'
-      run: scripts/lint/check-json.sh {staged_files}
+      run: uvx --from pre-commit-hooks==6.0.0 check-json {staged_files}
     check-yaml:
       glob: '*.{yml,yaml}'
-      run: scripts/lint/check-yaml.sh {staged_files}
+      run: uvx --from pre-commit-hooks==6.0.0 check-yaml {staged_files}
     detect-aws-credentials:
-      run: scripts/lint/detect-aws-credentials.sh --allow-missing-credentials {staged_files}
+      file_types: text
+      run: uvx --from pre-commit-hooks==6.0.0 detect-aws-credentials --allow-missing-credentials {staged_files}
     detect-private-key:
+      file_types: text
       exclude:
         - '.env.example'
         - 'tests/fixtures/mock_data.py'
-        # 検出パターンそのものを含む
-        - 'scripts/lint/detect-private-key.sh'
-      run: scripts/lint/detect-private-key.sh {staged_files}
+      run: uvx --from pre-commit-hooks==6.0.0 detect-private-key {staged_files}
     end-of-file-fixer:
-      run: scripts/lint/end-of-file-fixer.sh {staged_files}
-      stage_fixed: true
+      file_types: text
+      run: uvx --from pre-commit-hooks==6.0.0 end-of-file-fixer {staged_files}
     mixed-line-ending:
+      file_types: text
       # gitignore.io の入力は行末の CR を含むパターンを持ち、書き換えると dev-standards check が失敗する
       exclude: &gitignore-inputs
         - '.gitignore'
         - '.standards/vendor/gitignore/*.txt'
-      run: scripts/lint/mixed-line-ending.sh --fix=lf {staged_files}
-      stage_fixed: true
+      run: uvx --from pre-commit-hooks==6.0.0 mixed-line-ending --fix=lf {staged_files}
     trailing-whitespace:
+      file_types: text
       exclude: *gitignore-inputs
-      run: scripts/lint/trailing-whitespace.sh {staged_files}
-      stage_fixed: true
+      run: uvx --from pre-commit-hooks==6.0.0 trailing-whitespace-fixer {staged_files}
 
     # ── リンタ系 ──
     yamllint:
@@ -63,7 +69,6 @@ pre-commit:
       exclude:
         - 'AGENTS.md'
       run: npx --yes --package=markdownlint-cli2@0.18.1 -- markdownlint-cli2 --fix {staged_files}
-      stage_fixed: true
     textlint:
       glob: '*.{txt,md,mdown,markdown}'
       run: >-
@@ -80,7 +85,8 @@ pre-commit:
       run: shellcheck {staged_files}
     actionlint:
       glob: '.github/workflows/*.{yml,yaml}'
-      run: actionlint {staged_files}
+      # 元の actionlint-docker と同じく、shellcheck と pyflakes を PATH に置いて run: の中も検査する
+      run: uv run --no-project --with pyflakes==3.4.0 -- actionlint {staged_files}
     renovate-config-validator:
       glob: 'renovate.json5'
       run: npx --yes --package=renovate@43.128.0 -- renovate-config-validator {staged_files}
@@ -92,4 +98,3 @@ pre-commit:
       exclude:
         - '.standards/repository.yml'
       run: npx --yes --package=prettier@3.1.0 -- prettier --write --ignore-unknown {staged_files}
-      stage_fixed: true

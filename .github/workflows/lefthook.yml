@@ -26,9 +26,8 @@ jobs:
         with:
           version: 2026.10.24
 
-      # フックがファイルを書き換えたら失敗にする
       - name: Run lefthook
-        run: lefthook run pre-commit --all-files --fail-on-changes
+        run: lefthook run pre-commit --all-files
 
   workflow-result:
     needs: [lefthook]
