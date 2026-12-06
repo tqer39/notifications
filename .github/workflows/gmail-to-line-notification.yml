@@ -13,12 +13,19 @@ on:
         required: false
         default: true
         type: boolean
+      discord_test:
+        description: 'Only send a test notification to Discord (skips the Gmail check and LINE)'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
 
 jobs:
   notify:
+    # Discord のテスト通知だけを送る手動実行では、Gmail も LINE も触らない
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.discord_test == true) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -81,3 +88,22 @@ jobs:
           ERROR_SUMMARY: ${{ needs.notify.outputs.error }}
         # 依存のインストールに失敗したときも通知できるよう、uv を使わず標準ライブラリだけで動かす
         run: python3 -m src.discord_failure_notifier
+
+  discord-test:
+    # Webhook URL は Actions の中でしか使えないので、通知が届くかをここから試す
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.discord_test == true }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Send a test notification to Discord
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: python3 -m src.discord_failure_notifier --test

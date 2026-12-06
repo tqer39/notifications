@@ -2,10 +2,11 @@
 
 import io
 import os
+import sys
 import urllib.error
 import urllib.parse
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pytest
 
@@ -89,6 +90,16 @@ def run_main(api: FakeApi, result: str, **env: str) -> None:
 		patch.object(notifier, '_request_json', api),
 	):
 		notifier.main()
+
+
+def run_cli(request_json: Any, *argv: str, **env: str) -> None:
+	"""Run cli() with the given arguments, a stand-in for _request_json and a workflow-like environment."""
+	with (
+		patch.dict(os.environ, {**ENV, **env}, clear=True),
+		patch.object(sys, 'argv', ['discord_failure_notifier', *argv]),
+		patch.object(notifier, '_request_json', request_json),
+	):
+		notifier.cli()
 
 
 class TestDecide:
@@ -437,4 +448,49 @@ class TestReruns:
 		api.runs[2]['run_number'] = CURRENT - 2
 		api.runs[3]['run_number'] = CURRENT - 3
 		run_main(api, 'failure')
+		assert '2 回連続で失敗' in api.contents[0]
+
+
+class TestTestNotification:
+	"""Tests for the manual test notification (--test)."""
+
+	def test_sends_one_test_message_without_reading_runs(self, capsys: pytest.CaptureFixture[str]):
+		"""Test that --test posts one message marked as a test and calls no GitHub API."""
+		api = FakeApi(history('failure', 'failure'))
+		run_cli(api, '--test')
+
+		assert len(api.contents) == 1
+		assert 'テスト通知' in api.contents[0]
+		assert f'<{RUN_URL}>' in api.contents[0]
+		assert api.discord_posts[0]['allowed_mentions'] == {'parse': []}
+		assert api.github_calls == []
+		assert 'secret-token' not in capsys.readouterr().out
+
+	def test_missing_webhook_fails(self, capsys: pytest.CaptureFixture[str]):
+		"""Test that an empty secret is a warning and a failed run."""
+		api = FakeApi({})
+		with pytest.raises(SystemExit) as exit_info:
+			run_cli(api, '--test', DISCORD_WEBHOOK_URL='')
+
+		assert exit_info.value.code == 1
+		assert '::warning::DISCORD_WEBHOOK_URL is not set' in capsys.readouterr().out
+		assert api.discord_posts == []
+
+	def test_rejected_message_fails_without_leaking_url(self, capsys: pytest.CaptureFixture[str]):
+		"""Test that a Discord error fails the run and never prints the webhook URL."""
+		error = urllib.error.HTTPError(WEBHOOK_URL, 404, 'Not Found', {}, io.BytesIO(b''))  # type: ignore[arg-type]
+		with pytest.raises(SystemExit) as exit_info:
+			run_cli(Mock(side_effect=error), '--test')
+
+		assert exit_info.value.code == 1
+		output = capsys.readouterr().out
+		assert '::warning::Failed to send Discord notification: HTTP 404' in output
+		assert 'secret-token' not in output
+
+	def test_without_argument_runs_the_scheduled_check(self):
+		"""Test that cli() without --test judges the run as before."""
+		api = FakeApi(history('failure', 'success'))
+		run_cli(api, JOB_RESULT='failure')
+
+		assert len(api.contents) == 1
 		assert '2 回連続で失敗' in api.contents[0]

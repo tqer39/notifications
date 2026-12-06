@@ -9,10 +9,13 @@ includes 'cancelled', because a run that hits the job timeout ends as 'cancelled
 
 Only the standard library is used so that the notification still works when the
 failure is in dependency installation.
+
+With the argument --test it only sends one test message, to check that the webhook works.
 """
 
 import json
 import os
+import sys
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -176,6 +179,14 @@ def build_recovery_message(streak: int, run_url: str) -> str:
 	return f'✅ {WORKFLOW_NAME} が復旧しました（{streak} 回連続で失敗した後に成功）\n成功した実行: <{run_url}>'
 
 
+def build_test_message(run_url: str) -> str:
+	"""Build the Discord message for a manual test of the webhook."""
+	return (
+		f'🧪 {WORKFLOW_NAME} のテスト通知です（手動実行）\n'
+		f'失敗と復旧の通知は、このチャンネルに届きます。\n実行: <{run_url}>'
+	)
+
+
 def send_discord_message(webhook_url: str, content: str, repo: str) -> bool:
 	"""Post a message to the Discord webhook. Never prints the webhook URL.
 
@@ -200,6 +211,22 @@ def send_discord_message(webhook_url: str, content: str, repo: str) -> bool:
 		return False
 	print('Discord notification sent successfully')
 	return True
+
+
+def send_test_notification() -> bool:
+	"""Send one test message to Discord, without looking at any run.
+
+	Returns:
+		True when Discord accepted the message. An empty webhook URL is a failure here,
+		because the test exists to find out that notifications would not arrive.
+	"""
+	webhook_url = os.environ.get('DISCORD_WEBHOOK_URL', '')
+	if not webhook_url:
+		print('::warning::DISCORD_WEBHOOK_URL is not set. The test notification was not sent.')
+		return False
+	repo = os.environ.get('GITHUB_REPOSITORY', '')
+	run_url = f'https://github.com/{repo}/actions/runs/{os.environ.get("GITHUB_RUN_ID", "")}'
+	return send_discord_message(webhook_url, build_test_message(run_url), repo)
 
 
 def main() -> None:
@@ -261,5 +288,14 @@ def main() -> None:
 		send_discord_message(webhook_url, build_recovery_message(streak, run_url), repo)
 
 
-if __name__ == '__main__':
+def cli() -> None:
+	"""Run the notifier. With the argument --test, send a test message and exit with 1 when it was not sent."""
+	if sys.argv[1:] == ['--test']:
+		if not send_test_notification():
+			sys.exit(1)
+		return
 	main()
+
+
+if __name__ == '__main__':
+	cli()
