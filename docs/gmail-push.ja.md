@@ -26,7 +26,8 @@ Gmail（users.watch、このラベルだけ）
 - LINE の文面は定期実行の通知と同じ形です。件名、差出人、本文の先頭 500 文字を送ります。
   プレーンテキストの本文がないメールでは、Gmail が作る要約（`snippet`）を本文として送ります。
 - LINE の送り先は、定期実行の通知と同じチャンネルとユーザーです。
-- ログにはメッセージ ID とエラーだけを出します。件名と本文は出しません。
+- ログには、メッセージ ID、失敗した段階、例外の型だけを出します。件名、本文、例外の本文は出しません。
+  OAuth のエラーの本文には、リフレッシュトークンが入ることがあるためです。
 - watch は 7 日で切れます。ワークフロー `Renew Gmail Watch`（`renew-gmail-watch.yml`）が、1 日 1 回 `users.watch` を呼び直します。
   定期実行の更新が失敗すると、そのたびに `DISCORD_WEBHOOK_URL` の Discord へ通知します。
 - Gmail は、`users.watch` が成功するたびに、通知を 1 件送ります。
@@ -159,6 +160,7 @@ gcloud run deploy "$SERVICE" \
   --source . \
   --region "$REGION" \
   --no-allow-unauthenticated \
+  --invoker-iam-check \
   --service-account "$RUN_SA_EMAIL" \
   --set-secrets 'GOOGLE_OAUTH_TOKEN=notifications-google-oauth-token:latest,LINE_CHANNEL_ACCESS_TOKEN=notifications-line-channel-access-token:latest,LINE_USER_ID=notifications-line-user-id:latest' \
   --concurrency 1 \
@@ -169,12 +171,28 @@ gcloud run deploy "$SERVICE" \
   --timeout 60
 ```
 
-- `--no-allow-unauthenticated` は必須です。受け口のコードは、呼び出し元を確かめません。
+- `--no-allow-unauthenticated` と `--invoker-iam-check` は必須です。受け口のコードは、呼び出し元を確かめません。
+  `--invoker-iam-check` は、既存のサービスで IAM のチェックが無効にされていた場合に、有効に戻します。
 - `--concurrency 1` と `--max-instances 1` は必須です。2 つの push を同時に処理すると、同じメールを 2 回送ることがあります。
   これで同時の処理はほぼ起きなくなりますが、なくなるわけではありません（「仕組み」を参照）。
 - 最初のデプロイでは、Artifact Registry のリポジトリ `cloud-run-source-deploy` を作るかを gcloud が尋ねます。yes と答えます。
 - ビルドが権限のエラーで失敗する場合は、ビルド用のサービスアカウントに `roles/run.builder` がありません。
   [ソースコードからのデプロイ](https://cloud.google.com/run/docs/deploying-source-code)を参照してください。
+
+デプロイのたびに、トークンなしの呼び出しが、受け口に届く前に拒否されることを確かめます。
+
+```bash
+SERVICE_URL=$(gcloud run services describe "$SERVICE" --region "$REGION" --format='value(status.url)')
+
+# 403（または 401）が出ること。500 や 204 は、呼び出しが受け口に届いている。そこで止めて、デプロイを直す
+curl -s -o /dev/null -w '%{http_code}\n' -X POST "${SERVICE_URL}/"
+
+# 何も出ないか、false が出ること。true は、IAM のチェックが無効になっている
+gcloud run services describe "$SERVICE" --region "$REGION" --format export | grep invoker-iam-disabled
+
+# この呼び出しについて、受け口の行（"unread=..." や "Error handling push"）が出ていないこと
+gcloud run services logs read "$SERVICE" --region "$REGION" --limit 20
+```
 
 ### 6. Pub/Sub がサービスを呼べるようにする
 
@@ -241,7 +259,7 @@ Gmail で、未読のメールのどれかにラベル `Family/臨海セミナ�
 | --- | --- |
 | `src/`、`Dockerfile`、`pyproject.toml`、`uv.lock` の変更をマージした | 手順 5 のコマンドでデプロイし直す。自動ではデプロイされない。デプロイ中に届いたメールは、2 回送られることがある |
 | `GOOGLE_OAUTH_TOKEN` か LINE の値を作り直した | GitHub の Secret を更新し、手順 4 のコマンドで新しいバージョンを足し、デプロイし直す（値は起動のときに読まれる）。その後、古いバージョンを無効にする |
-| Discord に `Renew Gmail Watch` の失敗が届いた | 実行を開く。原因を直した後、ワークフローを手動で実行する。猶予は、最後に成功した更新から 7 日 |
+| Discord に `Renew Gmail Watch` の失敗が届いた | 実行を開く。エラーには、失敗した段階（`config`、`gmail_auth`、`label_lookup`、`watch_call`）と例外の型が出る。原因を直した後、ワークフローを手動で実行する。猶予は、最後に成功した更新から 7 日 |
 | LINE に通知が届かない | Cloud Run のログ（手順 8）、`Renew Gmail Watch` の最後の実行、メールが未読でラベルが付いているか、の順に確かめる |
 | 古いイメージがストレージを使う | [Artifact Registry](https://console.cloud.google.com/artifacts?project=portfolio-391320) で `cloud-run-source-deploy` の古いイメージを消す |
 | 通知をやめる | ワークフロー `Renew Gmail Watch` を無効にし、サブスクリプションを削除する。watch は 7 日以内に切れる |

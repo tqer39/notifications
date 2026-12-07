@@ -11,6 +11,10 @@ can briefly run a second instance (during a deployment, for example), so a dupli
 unlikely but not impossible.
 
 Cloud Run rejects unauthenticated calls (IAM), so this code does not check the caller.
+
+The logs get the type of an exception and the stage that failed, never its message: the
+message of an OAuth error can contain the refresh token, and other messages can contain
+parts of an email.
 """
 
 import html
@@ -57,7 +61,7 @@ def notify_unread_emails(gmail: GmailNotifier, line: LineNotifier) -> int:
 	messages = gmail.get_unread_emails(RINKAI_GMAIL_LABEL)
 	failed = 0
 	for message in messages:
-		# The email text is never printed: the logs only get the message ID and the error.
+		stage = 'read_email'
 		try:
 			try:
 				content = gmail.extract_email_content(message)
@@ -70,16 +74,32 @@ def notify_unread_emails(gmail: GmailNotifier, line: LineNotifier) -> int:
 			if content['body'] == NO_BODY and message.get('snippet'):
 				# The snippet comes with HTML entities (&#39; and so on).
 				content['body'] = html.unescape(message['snippet'])
+			stage = 'line_send'
 			line.send_notification(content, title=LINE_TITLE)
 		except Exception as e:
 			failed += 1
-			print(f'Failed to notify email {message.get("id")}: {type(e).__name__}: {e}')
+			print(f'Failed to notify email {message.get("id")}: stage={stage} type={type(e).__name__}')
 			continue
-		# A failure here is only printed, as in the scheduled run: the email is sent again on the
-		# next push. Asking Pub/Sub to retry instead would send it again every few minutes.
-		gmail.mark_as_read(content['id'])
+		mark_as_read(gmail, content['id'])
 	print(f'unread={len(messages)} sent={len(messages) - failed} failed={failed}')
 	return failed
+
+
+def mark_as_read(gmail: GmailNotifier, msg_id: str) -> None:
+	"""Mark an email as read. A failure is only logged: the email is sent again on the next push.
+
+	Asking Pub/Sub to retry instead would send the email again every few minutes.
+	GmailNotifier.mark_as_read is not used, because it prints the message of the exception.
+
+	Args:
+		gmail: Gmail client.
+		msg_id: Gmail message ID.
+	"""
+	try:
+		gmail.service.users().messages().modify(userId='me', id=msg_id, body={'removeLabelIds': ['UNREAD']}).execute()
+		print(f'Email {msg_id} marked as read')
+	except Exception as e:
+		print(f'Failed to mark email {msg_id} as read: stage=mark_read type={type(e).__name__}')
 
 
 class PushHandler(BaseHTTPRequestHandler):
@@ -93,10 +113,14 @@ class PushHandler(BaseHTTPRequestHandler):
 		if self.path != '/':
 			self._respond(HTTPStatus.NOT_FOUND)
 			return
+		stage = 'init'
 		try:
-			failed = notify_unread_emails(*get_notifiers())
+			gmail, line = get_notifiers()
+			# Errors of single emails are handled inside, so only the search can fail here.
+			stage = 'gmail_list'
+			failed = notify_unread_emails(gmail, line)
 		except Exception as e:
-			print(f'Error handling push: {type(e).__name__}: {e}')
+			print(f'Error handling push: stage={stage} type={type(e).__name__}')
 			self._respond(HTTPStatus.INTERNAL_SERVER_ERROR)
 			return
 		self._respond(HTTPStatus.INTERNAL_SERVER_ERROR if failed else HTTPStatus.NO_CONTENT)

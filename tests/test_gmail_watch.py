@@ -41,7 +41,7 @@ class TestRenewWatch:
 		"""Test the request sent to users.watch and the returned expiration."""
 		service = make_service()
 
-		expiration = renew_watch(service, TOPIC, LABEL)
+		expiration = renew_watch(service, TOPIC, 'Label_1')
 
 		assert service.users().watch.call_args.kwargs == {
 			'userId': 'me',
@@ -50,15 +50,31 @@ class TestRenewWatch:
 		assert expiration == datetime(2026, 1, 1, tzinfo=UTC)
 
 
+SECRET = 'refresh-token-value'
+
+
+class LeakyError(Exception):
+	"""An exception whose message contains a secret, like a RefreshError of google-auth can."""
+
+	def __init__(self) -> None:
+		super().__init__(f'invalid_grant: {{"refresh_token": "{SECRET}"}}')
+
+
+@pytest.fixture
+def output_file(monkeypatch, tmp_path):
+	"""Set the variables of a run and return the GITHUB_OUTPUT file."""
+	path = tmp_path / 'github_output'
+	monkeypatch.setenv('GMAIL_PUSH_TOPIC', TOPIC)
+	monkeypatch.setenv('GOOGLE_OAUTH_TOKEN', 'oauth-token')
+	monkeypatch.setenv('GITHUB_OUTPUT', str(path))
+	return path
+
+
 class TestMain:
 	"""Tests for main."""
 
-	def test_success(self, monkeypatch, tmp_path, capsys):
-		"""Test that the watch is renewed with the topic from the environment."""
-		output_file = tmp_path / 'github_output'
-		monkeypatch.setenv('GMAIL_PUSH_TOPIC', TOPIC)
-		monkeypatch.setenv('GOOGLE_OAUTH_TOKEN', 'oauth-token')
-		monkeypatch.setenv('GITHUB_OUTPUT', str(output_file))
+	def test_success(self, output_file, capsys):
+		"""Test that the watch is renewed for the label, with the topic from the environment."""
 		service = make_service()
 
 		with patch('src.gmail_watch.GmailNotifier') as mock_gmail:
@@ -66,33 +82,65 @@ class TestMain:
 			main()
 
 		mock_gmail.assert_called_once_with(oauth_token='oauth-token')
-		assert service.users().watch.call_args.kwargs['body']['topicName'] == TOPIC
+		assert service.users().watch.call_args.kwargs['body'] == {
+			'topicName': TOPIC,
+			'labelIds': ['Label_1'],
+			'labelFilterBehavior': 'include',
+		}
 		assert '2026-01-01T00:00:00+00:00' in capsys.readouterr().out
 		assert not output_file.exists()
 
-	def test_failure_writes_one_line_error_output(self, monkeypatch, tmp_path):
-		"""Test that a failure is passed to the Discord notification as one line and fails the run."""
-		output_file = tmp_path / 'github_output'
-		monkeypatch.setenv('GMAIL_PUSH_TOPIC', TOPIC)
-		monkeypatch.setenv('GITHUB_OUTPUT', str(output_file))
+	@pytest.mark.parametrize(
+		('stage', 'break_it'),
+		[
+			('gmail_auth', lambda mock_gmail, service: setattr(mock_gmail, 'side_effect', LeakyError())),
+			(
+				'label_lookup',
+				lambda mock_gmail, service: setattr(
+					service.users().labels().list().execute, 'side_effect', LeakyError()
+				),
+			),
+			(
+				'watch_call',
+				lambda mock_gmail, service: setattr(service.users().watch().execute, 'side_effect', LeakyError()),
+			),
+		],
+	)
+	def test_failure_reports_only_the_stage_and_the_type(self, output_file, capsys, stage, break_it):
+		"""Test that the message of the exception reaches neither the log, the output nor a traceback."""
+		service = make_service()
 
-		with (
-			patch('src.gmail_watch.GmailNotifier', side_effect=ValueError('first line\nstatus=success')),
-			pytest.raises(ValueError),
-		):
+		with patch('src.gmail_watch.GmailNotifier') as mock_gmail:
+			mock_gmail.return_value.service = service
+			break_it(mock_gmail, service)
+			# SystemExit prints no traceback, unlike raising the exception again.
+			with pytest.raises(SystemExit) as exit_info:
+				main()
+
+		assert exit_info.value.code == 1
+		captured = capsys.readouterr()
+		assert captured.out == f'Error renewing Gmail watch: stage={stage} type=LeakyError\n'
+		assert captured.err == ''
+		assert output_file.read_text() == f'error=stage={stage} type=LeakyError\n'
+		assert SECRET not in captured.out + captured.err + output_file.read_text()
+
+	def test_missing_label_fails(self, output_file):
+		"""Test that a label that does not exist fails the run, so that no unfiltered watch is started."""
+		service = make_service(labels=[])
+
+		with patch('src.gmail_watch.GmailNotifier') as mock_gmail, pytest.raises(SystemExit):
+			mock_gmail.return_value.service = service
 			main()
 
-		assert output_file.read_text() == 'error=ValueError: first line status=success\n'
+		service.users().watch.assert_called_once_with()  # only the call of make_service
+		assert output_file.read_text() == 'error=stage=label_lookup type=ValueError\n'
 
-	def test_missing_topic_fails_before_calling_gmail(self, monkeypatch, tmp_path):
+	def test_missing_topic_fails_before_calling_gmail(self, output_file, monkeypatch):
 		"""Test that the topic is required."""
-		monkeypatch.delenv('GMAIL_PUSH_TOPIC', raising=False)
-		monkeypatch.setenv('GITHUB_OUTPUT', str(tmp_path / 'github_output'))
+		monkeypatch.delenv('GMAIL_PUSH_TOPIC')
 
-		with (
-			patch('src.gmail_watch.GmailNotifier') as mock_gmail,
-			pytest.raises(ValueError, match='GMAIL_PUSH_TOPIC is required'),
-		):
+		with patch('src.gmail_watch.GmailNotifier') as mock_gmail, pytest.raises(SystemExit):
 			main()
 
 		mock_gmail.assert_not_called()
+		assert output_file.read_text() == 'error=stage=config type=ValueError\n'

@@ -26,7 +26,8 @@ Gmail (users.watch, only the label)
 - The LINE message has the same form as the scheduled notification: subject, sender and the first 500 characters of the body.
   When the email has no plain text part, Gmail's own summary of the email (`snippet`) is sent as the body.
 - LINE receives the messages on the same channel and user as the scheduled notification.
-- The logs contain message IDs and errors, never the subject or the body.
+- The logs contain message IDs, the stage that failed and the type of the exception. They never contain the subject, the body
+  or the message of an exception, because the message of an OAuth error can contain the refresh token.
 - A watch expires after 7 days. The workflow `Renew Gmail Watch` (`renew-gmail-watch.yml`) calls `users.watch` once a day.
   When a scheduled renewal fails, it sends a Discord notification to `DISCORD_WEBHOOK_URL`, every time.
 - Gmail sends one notification right after every successful `users.watch` call.
@@ -159,6 +160,7 @@ gcloud run deploy "$SERVICE" \
   --source . \
   --region "$REGION" \
   --no-allow-unauthenticated \
+  --invoker-iam-check \
   --service-account "$RUN_SA_EMAIL" \
   --set-secrets 'GOOGLE_OAUTH_TOKEN=notifications-google-oauth-token:latest,LINE_CHANNEL_ACCESS_TOKEN=notifications-line-channel-access-token:latest,LINE_USER_ID=notifications-line-user-id:latest' \
   --concurrency 1 \
@@ -169,12 +171,28 @@ gcloud run deploy "$SERVICE" \
   --timeout 60
 ```
 
-- `--no-allow-unauthenticated` is required: the receiver itself does not check the caller.
+- `--no-allow-unauthenticated` and `--invoker-iam-check` are required: the receiver itself does not check the caller.
+  `--invoker-iam-check` turns the IAM check back on if it was disabled on an existing service.
 - `--concurrency 1` and `--max-instances 1` are required: two pushes handled at the same time could send the same email twice.
   They make this unlikely, not impossible (see "How it works").
 - On the first deployment gcloud asks whether to create the Artifact Registry repository `cloud-run-source-deploy`. Answer yes.
 - If the build fails with a permission error, the build service account lacks `roles/run.builder`.
   See [Deploy services from source code](https://cloud.google.com/run/docs/deploying-source-code).
+
+After every deployment, check that a call without a token is rejected before it reaches the receiver:
+
+```bash
+SERVICE_URL=$(gcloud run services describe "$SERVICE" --region "$REGION" --format='value(status.url)')
+
+# Must print 403 (or 401). 500 or 204 means that the call reached the receiver: stop and fix the deployment
+curl -s -o /dev/null -w '%{http_code}\n' -X POST "${SERVICE_URL}/"
+
+# Must print nothing or false. true means that the IAM check is disabled
+gcloud run services describe "$SERVICE" --region "$REGION" --format export | grep invoker-iam-disabled
+
+# Must show no line of the receiver for this call (no "unread=..." and no "Error handling push")
+gcloud run services logs read "$SERVICE" --region "$REGION" --limit 20
+```
 
 ### 6. Let Pub/Sub call the service
 
@@ -241,7 +259,7 @@ The LINE message should arrive within a few seconds, and the email becomes read.
 | --- | --- |
 | A change to `src/`, `Dockerfile`, `pyproject.toml` or `uv.lock` was merged | Deploy again with the command of step 5. Nothing is deployed automatically. An email that arrives during the deployment may be sent twice |
 | `GOOGLE_OAUTH_TOKEN` or a LINE value was replaced | Update the GitHub Secret, add a new version with the command of step 4, deploy again (the value is read when an instance starts), then disable the old version |
-| Discord says that `Renew Gmail Watch` failed | Open the run. After fixing the cause, run the workflow by hand. There are 7 days from the last successful renewal |
+| Discord says that `Renew Gmail Watch` failed | Open the run. The error names the stage that failed (`config`, `gmail_auth`, `label_lookup` or `watch_call`) and the type of the exception. After fixing the cause, run the workflow by hand. There are 7 days from the last successful renewal |
 | No LINE message arrives | Check the Cloud Run log (step 8), then the last run of `Renew Gmail Watch`, then whether the email is unread and has the label |
 | Old images use storage | Delete old images of `cloud-run-source-deploy` in [Artifact Registry](https://console.cloud.google.com/artifacts?project=portfolio-391320) |
 | Stop the notification | Disable the workflow `Renew Gmail Watch` and delete the subscription. The watch ends by itself within 7 days |

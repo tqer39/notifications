@@ -4,7 +4,7 @@ import base64
 import json
 import threading
 from http.server import HTTPServer
-from unittest.mock import Mock, call, patch
+from unittest.mock import Mock, patch
 
 import pytest
 import requests
@@ -33,9 +33,27 @@ def make_message(msg_id: str, subject: str = 'Subject', body: str | None = 'Body
 def make_gmail(messages: list[dict]) -> Mock:
 	"""Build a Gmail client that returns the given unread emails and uses the real content extraction."""
 	gmail = Mock(spec=GmailNotifier)
+	gmail.service = Mock()
 	gmail.get_unread_emails.return_value = messages
 	gmail.extract_email_content.side_effect = GmailNotifier.__new__(GmailNotifier).extract_email_content
 	return gmail
+
+
+def read_ids(gmail: Mock) -> list[str]:
+	"""Return the IDs of the emails that were marked as read, in order."""
+	calls = gmail.service.users().messages().modify.call_args_list
+	assert all(c.kwargs['body'] == {'removeLabelIds': ['UNREAD']} and c.kwargs['userId'] == 'me' for c in calls)
+	return [c.kwargs['id'] for c in calls]
+
+
+SECRET = 'refresh-token-value'
+
+
+class LeakyError(Exception):
+	"""An exception whose message contains a secret, like a RefreshError of google-auth can."""
+
+	def __init__(self) -> None:
+		super().__init__(f'invalid_grant: {{"refresh_token": "{SECRET}"}}')
 
 
 class TestNotifyUnreadEmails:
@@ -50,7 +68,7 @@ class TestNotifyUnreadEmails:
 
 		gmail.get_unread_emails.assert_called_once_with('Family/臨海セミナー入退室連絡')
 		line.send_notification.assert_not_called()
-		gmail.mark_as_read.assert_not_called()
+		assert read_ids(gmail) == []
 
 	def test_all_unread_emails_are_sent_and_marked_as_read(self):
 		"""Test that one push sends every unread email, in order, and marks each as read."""
@@ -61,7 +79,7 @@ class TestNotifyUnreadEmails:
 
 		assert [c.args[0]['subject'] for c in line.send_notification.call_args_list] == ['入室', '退室']
 		assert all(c.kwargs == {'title': '臨海セミナー入退室連絡'} for c in line.send_notification.call_args_list)
-		assert gmail.mark_as_read.call_args_list == [call('m1'), call('m2')]
+		assert read_ids(gmail) == ['m1', 'm2']
 
 	def test_failed_email_stays_unread_and_others_are_still_sent(self):
 		"""Test that an email that LINE rejected is not marked as read, and the rest is processed."""
@@ -72,7 +90,7 @@ class TestNotifyUnreadEmails:
 		assert notify_unread_emails(gmail, line) == 1
 
 		assert line.send_notification.call_count == 3
-		assert gmail.mark_as_read.call_args_list == [call('m1'), call('m3')]
+		assert read_ids(gmail) == ['m1', 'm3']
 
 	def test_plain_text_part_kept_as_attachment_is_sent_with_snippet(self):
 		"""Test that a text/plain part without inline data does not stop the notification."""
@@ -85,7 +103,7 @@ class TestNotifyUnreadEmails:
 
 		content = line.send_notification.call_args.args[0]
 		assert (content['subject'], content['from'], content['body']) == ('入室', 'sender@example.com', '要約')
-		assert gmail.mark_as_read.call_args_list == [call('m1')]
+		assert read_ids(gmail) == ['m1']
 
 	def test_email_that_cannot_be_read_counts_as_failed(self):
 		"""Test that an email with an unexpected layout is neither sent nor marked as read."""
@@ -96,7 +114,7 @@ class TestNotifyUnreadEmails:
 		assert notify_unread_emails(gmail, line) == 1
 
 		assert line.send_notification.call_count == 1
-		assert gmail.mark_as_read.call_args_list == [call('m2')]
+		assert read_ids(gmail) == ['m2']
 
 	def test_snippet_is_sent_when_no_plain_text_body_is_found(self):
 		"""Test that Gmail's summary replaces the body when the email has no plain text part."""
@@ -115,6 +133,31 @@ class TestNotifyUnreadEmails:
 		notify_unread_emails(gmail, line)
 
 		assert line.send_notification.call_args.args[0]['body'] == '本文'
+
+	def test_email_stays_sent_when_it_cannot_be_marked_as_read(self, capsys):
+		"""Test that a failure to mark as read is logged and does not ask Pub/Sub to retry."""
+		gmail = make_gmail([make_message('m1')])
+		gmail.service.users().messages().modify().execute.side_effect = LeakyError()
+		line = Mock(spec=LineNotifier)
+
+		assert notify_unread_emails(gmail, line) == 0
+
+		captured = capsys.readouterr()
+		assert 'Failed to mark email m1 as read: stage=mark_read type=LeakyError' in captured.out
+		assert SECRET not in captured.out + captured.err
+
+	def test_exception_message_is_not_printed(self, capsys):
+		"""Test that a failed email is logged with the stage and the type, without the message."""
+		gmail = make_gmail([make_message('m1'), {'id': 'm2'}])
+		line = Mock(spec=LineNotifier)
+		line.send_notification.side_effect = LeakyError()
+
+		assert notify_unread_emails(gmail, line) == 2
+
+		captured = capsys.readouterr()
+		assert 'Failed to notify email m1: stage=line_send type=LeakyError' in captured.out
+		assert 'Failed to notify email m2: stage=read_email type=KeyError' in captured.out
+		assert SECRET not in captured.out + captured.err
 
 	def test_email_text_is_not_printed(self, capsys):
 		"""Test that the subject and the body do not reach the logs."""
@@ -193,6 +236,28 @@ class TestPushHandler:
 
 		assert response.status_code == 404
 		mock_notify.assert_not_called()
+
+	def test_exception_message_is_not_printed(self, push_url, capsys):
+		"""Test that an error of the Gmail search is logged with the stage and the type only."""
+		gmail = make_gmail([])
+		gmail.get_unread_emails.side_effect = LeakyError()
+		with patch('src.gmail_push_receiver.get_notifiers', return_value=(gmail, Mock(spec=LineNotifier))):
+			response = requests.post(push_url, json={}, timeout=5)
+
+		assert response.status_code == 500
+		captured = capsys.readouterr()
+		assert 'Error handling push: stage=gmail_list type=LeakyError' in captured.out
+		assert SECRET not in captured.out + captured.err
+
+	def test_token_error_message_is_not_printed(self, push_url, capsys):
+		"""Test that a failed token refresh at the first request does not print the error message."""
+		with patch('src.gmail_push_receiver.get_notifiers', side_effect=LeakyError()):
+			response = requests.post(push_url, json={}, timeout=5)
+
+		assert response.status_code == 500
+		captured = capsys.readouterr()
+		assert 'Error handling push: stage=init type=LeakyError' in captured.out
+		assert SECRET not in captured.out + captured.err
 
 	def test_broken_secret_returns_500(self, push_url, monkeypatch):
 		"""Test that a missing secret fails the request and does not stop the server."""
