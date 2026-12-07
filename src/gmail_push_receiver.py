@@ -121,8 +121,9 @@ class PushHandler(BaseHTTPRequestHandler):
 			failed = notify_unread_emails(gmail, line)
 		except Exception as e:
 			print(f'Error handling push: stage={stage} type={type(e).__name__}')
-			self._respond(HTTPStatus.INTERNAL_SERVER_ERROR)
-			return
+			failed = 1
+		# Outside the except block: if the response cannot be written (the caller is gone), that error
+		# must not be printed together with the exception handled above, message included.
 		self._respond(HTTPStatus.INTERNAL_SERVER_ERROR if failed else HTTPStatus.NO_CONTENT)
 
 	def _respond(self, status: HTTPStatus) -> None:

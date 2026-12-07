@@ -124,6 +124,22 @@ class TestMain:
 		assert output_file.read_text() == f'error=stage={stage} type=LeakyError\n'
 		assert SECRET not in captured.out + captured.err + output_file.read_text()
 
+	def test_broken_output_file_does_not_print_the_exception_message(self, monkeypatch, tmp_path, capsys):
+		"""Test that a failure to write GITHUB_OUTPUT does not print the first exception in a chained traceback."""
+		monkeypatch.setenv('GMAIL_PUSH_TOPIC', TOPIC)
+		monkeypatch.setenv('GITHUB_OUTPUT', str(tmp_path / 'missing-directory' / 'github_output'))
+
+		with patch('src.gmail_watch.GmailNotifier', side_effect=LeakyError()), pytest.raises(SystemExit) as exit_info:
+			main()
+
+		assert exit_info.value.code == 1
+		captured = capsys.readouterr()
+		assert captured.out == (
+			'Error renewing Gmail watch: stage=gmail_auth type=LeakyError\n'
+			'Error writing GITHUB_OUTPUT: type=FileNotFoundError\n'
+		)
+		assert captured.err == ''
+
 	def test_missing_label_fails(self, output_file):
 		"""Test that a label that does not exist fails the run, so that no unfiltered watch is started."""
 		service = make_service(labels=[])

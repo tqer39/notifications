@@ -1,8 +1,10 @@
 """Tests for gmail_push_receiver module."""
 
 import base64
+import io
 import json
 import threading
+import traceback
 from http.server import HTTPServer
 from unittest.mock import Mock, patch
 
@@ -258,6 +260,25 @@ class TestPushHandler:
 		captured = capsys.readouterr()
 		assert 'Error handling push: stage=init type=LeakyError' in captured.out
 		assert SECRET not in captured.out + captured.err
+
+	def test_failed_response_is_not_chained_to_the_handled_exception(self, capsys):
+		"""Test that an error while answering does not carry the handled exception, which would print its message."""
+		handler = PushHandler.__new__(PushHandler)
+		handler.path = '/'
+		handler.headers = {}  # type: ignore[assignment]
+		handler.rfile = io.BytesIO()
+
+		with (
+			patch('src.gmail_push_receiver.get_notifiers', side_effect=LeakyError()),
+			patch.object(handler, '_respond', side_effect=BrokenPipeError()) as mock_respond,
+			pytest.raises(BrokenPipeError) as error_info,
+		):
+			handler.do_POST()
+
+		mock_respond.assert_called_once_with(500)
+		assert error_info.value.__context__ is None
+		assert SECRET not in ''.join(traceback.format_exception(error_info.value))
+		assert SECRET not in capsys.readouterr().out
 
 	def test_broken_secret_returns_500(self, push_url, monkeypatch):
 		"""Test that a missing secret fails the request and does not stop the server."""

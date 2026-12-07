@@ -69,8 +69,12 @@ def main() -> None:
 	except Exception as e:
 		error_summary = f'stage={stage} type={type(e).__name__}'
 		print(f'Error renewing Gmail watch: {error_summary}')
-		with open(os.environ.get('GITHUB_OUTPUT', '/dev/null'), 'a') as f:
-			f.write(f'error={error_summary}\n')
+		# An exception raised here would be printed together with the one being handled, message included.
+		try:
+			with open(os.environ.get('GITHUB_OUTPUT', '/dev/null'), 'a') as f:
+				f.write(f'error={error_summary}\n')
+		except OSError as output_error:
+			print(f'Error writing GITHUB_OUTPUT: type={type(output_error).__name__}')
 		sys.exit(1)
 	print(f'Gmail watch renewed. It expires at {expiration.isoformat()}')
 
