@@ -9,6 +9,9 @@
   - 新しいメールが見つかったら LINE に通知を送信
   - 処理済みのメールを既読にマーク
   - 定期実行の失敗が続いたときと、復旧したときに Discord へ通知を送信
+- Gmail のプッシュ通知
+  - "Family/臨海セミナー入退室連絡" ラベルが付いたメールを、届いてから数秒で LINE に通知
+  - Gmail のプッシュ通知と Cloud Run で動く（「Gmail のプッシュ通知」を参照）
 
 ## セットアップ
 
@@ -101,6 +104,26 @@ Secret が空のときと、Discord がメッセージを拒否したときは�
 
 - 日本時間 7:00, 12:00, 17:00 に自動実行（1日3回）
 - workflow_dispatch による手動実行
+
+### Gmail のプッシュ通知
+
+"Family/臨海セミナー入退室連絡" ラベルが付いたメールは、定期実行を待たずに通知します。
+メールが届くと、Gmail が Cloud Pub/Sub のトピックに知らせます（`users.watch`）。
+push サブスクリプションが Cloud Run のサービス（`src/gmail_push_receiver.py`）を呼び、
+サービスがラベル付きの未読メールをすべて LINE に送って既読にします。定期実行のワークフローには影響しません。
+
+| 項目 | 内容 |
+|------|------|
+| 届いてから通知までの遅れ | ふつうは数秒から 15 秒ほど。まれに Gmail の通知が遅れたり欠けたりする。欠けた通知は次の push で補われ、遅くとも毎日の watch の更新のときに補われる |
+| 費用 | Google Cloud の無料枠に収まる見込み（月 0 円） |
+| 重複の防止 | 定期実行と同じ。未読のメールだけを送り、送れたメールを既読にする |
+| LINE への送信の失敗 | メールは未読のまま残り、Pub/Sub が push を送り直す |
+| watch の更新 | ワークフロー `Renew Gmail Watch` が 1 日 1 回 `users.watch` を呼ぶ（watch は 7 日で切れる）。定期実行の更新が失敗すると、そのたびに Discord へ通知する |
+| Cloud Run の秘密の値 | Secret Manager から渡す。リポジトリにもイメージにも入れない |
+| デプロイ | 手動（`gcloud run deploy --source .`） |
+
+Google Cloud 側の用意（API、Pub/Sub、サービスアカウント、Secret Manager、Cloud Run）の手順、費用の目安、
+運用は [gmail-push.ja.md](gmail-push.ja.md) にあります。
 
 ### Google OAuth の設定
 
@@ -217,13 +240,17 @@ notifications/
 ├── .github/workflows/    # GitHub Actions ワークフロー
 ├── src/                  # ソースコード
 │   ├── gmail_notifier.py
-│   └── discord_failure_notifier.py
+│   ├── discord_failure_notifier.py
+│   ├── gmail_push_receiver.py  # Gmail のプッシュ通知の受け口（Cloud Run）
+│   ├── gmail_watch.py          # Gmail の watch の更新
+│   └── gmail_watch_failure_notifier.py  # watch の更新失敗を Discord へ通知
 ├── tests/                # テストコード
 ├── scripts/              # 開発用スクリプト
 │   ├── setup_oauth.py    # OAuth トークン生成
 │   ├── check_local_token.py # トークン権限確認
 │   └── test_local.py     # ローカルテスト
-└── docs/                 # ドキュメント
+├── docs/                 # ドキュメント
+└── Dockerfile            # 受け口の Cloud Run 用イメージ
 ```
 
 ## トラブルシューティング

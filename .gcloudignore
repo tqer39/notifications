@@ -1,0 +1,9 @@
+# `gcloud run deploy --source .` uploads this directory to Cloud Storage.
+# Only what the image needs is uploaded, so that local files such as .env or token.pickle never leave the machine.
+/*
+!/Dockerfile
+!/.dockerignore
+!/pyproject.toml
+!/uv.lock
+!/src/
+__pycache__/

@@ -133,6 +133,31 @@ class GmailNotifier:
 			print(f'Error fetching emails: {str(e)}')
 			raise
 
+	def get_unread_emails(self, label: str, user_id: str = 'me') -> list[dict[str, Any]]:
+		"""Fetch all unread emails with the specified label.
+
+		Args:
+			label: Gmail label name.
+			user_id: Gmail user ID.
+
+		Returns:
+			The messages, oldest first, so that notifications are sent in the order of arrival.
+		"""
+		query = f'label:"{label}" is:unread'
+		message_ids: list[str] = []
+		page_token = None
+		while True:
+			results = self.service.users().messages().list(userId=user_id, q=query, pageToken=page_token).execute()
+			message_ids += [m['id'] for m in results.get('messages', [])]
+			page_token = results.get('nextPageToken')
+			if not page_token:
+				break
+
+		# messages.list returns the newest message first.
+		return [
+			self.service.users().messages().get(userId=user_id, id=msg_id).execute() for msg_id in reversed(message_ids)
+		]
+
 	def extract_email_content(self, message: dict[str, Any]) -> dict[str, str]:
 		"""Extract email content from message."""
 		headers = message['payload'].get('headers', [])
@@ -176,24 +201,36 @@ class GmailNotifier:
 class LineNotifier:
 	"""LINE notification handler."""
 
-	def __init__(self, channel_access_token: str, user_id: str):
-		"""Initialize LINE notifier."""
+	def __init__(self, channel_access_token: str, user_id: str, timeout: float | None = None):
+		"""Initialize LINE notifier.
+
+		Args:
+			channel_access_token: LINE channel access token.
+			user_id: LINE user ID to send to.
+			timeout: Timeout in seconds for the request to LINE. None waits without limit.
+		"""
 		self.channel_access_token = channel_access_token
 		self.user_id = user_id
+		self.timeout = timeout
 
-	def send_notification(self, email_content: dict[str, str]) -> None:
-		"""Send email notification to LINE."""
+	def send_notification(self, email_content: dict[str, str], title: str = 'お荷物滞留お知らせ') -> None:
+		"""Send email notification to LINE.
+
+		Args:
+			email_content: Email content from GmailNotifier.extract_email_content.
+			title: Kind of the email, shown in the first line of the message.
+		"""
 		url = 'https://api.line.me/v2/bot/message/push'
 		headers = {'Content-Type': 'application/json', 'Authorization': f'Bearer {self.channel_access_token}'}
 
-		message_text = '📧 新着メール (お荷物滞留お知らせ)\n\n'
+		message_text = f'📧 新着メール ({title})\n\n'
 		message_text += f'件名: {email_content["subject"]}\n'
 		message_text += f'差出人: {email_content["from"]}\n\n'
 		message_text += f'本文:\n{email_content["body"]}'
 
 		data = {'to': self.user_id, 'messages': [{'type': 'text', 'text': message_text}]}
 
-		response = requests.post(url, headers=headers, json=data)
+		response = requests.post(url, headers=headers, json=data, timeout=self.timeout)
 		response.raise_for_status()
 		print(f'LINE notification sent successfully for email: {email_content["id"]}')
 

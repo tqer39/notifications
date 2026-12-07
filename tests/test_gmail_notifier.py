@@ -3,9 +3,10 @@
 import base64
 import json
 import pickle
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 import pytest
+import requests
 import responses
 from google.auth.exceptions import RefreshError
 from google.oauth2.credentials import Credentials
@@ -176,6 +177,41 @@ class TestGmailNotifier:
 		assert len(calls) > 0
 		assert calls[-1] == ((), {'userId': 'me', 'id': 'test_id'})
 
+	@patch('src.gmail_notifier.build')
+	@patch('src.gmail_notifier.pickle')
+	def test_get_unread_emails_returns_all_pages_oldest_first(self, mock_pickle, mock_build):
+		"""Test that get_unread_emails follows the pages and returns the oldest email first."""
+		mock_service = Mock()
+		mock_build.return_value = mock_service
+		mock_service.users().messages().list().execute.side_effect = [
+			{'messages': [{'id': 'newest'}, {'id': 'middle'}], 'nextPageToken': 'page2'},
+			{'messages': [{'id': 'oldest'}]},
+		]
+		mock_service.users().messages().get.side_effect = lambda userId, id: Mock(  # noqa: N803
+			execute=Mock(return_value={'id': id})
+		)
+		notifier = GmailNotifier(oauth_token=base64.b64encode(b'test_token').decode('utf-8'))
+
+		result = notifier.get_unread_emails('Family/臨海セミナー入退室連絡')
+
+		assert [m['id'] for m in result] == ['oldest', 'middle', 'newest']
+		query = 'label:"Family/臨海セミナー入退室連絡" is:unread'
+		assert mock_service.users().messages().list.call_args_list[-2:] == [
+			call(userId='me', q=query, pageToken=None),
+			call(userId='me', q=query, pageToken='page2'),
+		]
+
+	@patch('src.gmail_notifier.build')
+	@patch('src.gmail_notifier.pickle')
+	def test_get_unread_emails_without_messages(self, mock_pickle, mock_build):
+		"""Test that get_unread_emails returns an empty list when nothing is unread."""
+		mock_service = Mock()
+		mock_build.return_value = mock_service
+		mock_service.users().messages().list().execute.return_value = {'resultSizeEstimate': 0}
+		notifier = GmailNotifier(oauth_token=base64.b64encode(b'test_token').decode('utf-8'))
+
+		assert notifier.get_unread_emails('label') == []
+
 	def test_extract_email_content(self):
 		"""Test extract_email_content method."""
 		message = {
@@ -264,6 +300,35 @@ class TestLineNotifier:
 		assert 'Test Subject' in body['messages'][0]['text']
 		assert 'test@example.com' in body['messages'][0]['text']
 		assert 'Test body' in body['messages'][0]['text']
+
+	@responses.activate
+	def test_send_notification_default_message_is_unchanged(self):
+		"""Test the exact text of the scheduled notification, which must not change."""
+		responses.add(responses.POST, 'https://api.line.me/v2/bot/message/push', json={}, status=200)
+		email_content = {'id': 'test_id', 'subject': 'Test Subject', 'from': 'test@example.com', 'body': 'Test body'}
+
+		with patch('src.gmail_notifier.requests.post', wraps=requests.post) as mock_post:
+			LineNotifier('test_token', 'test_user_id').send_notification(email_content)
+
+		assert json.loads(responses.calls[0].request.body or '')['messages'][0]['text'] == (
+			'📧 新着メール (お荷物滞留お知らせ)\n\n件名: Test Subject\n差出人: test@example.com\n\n本文:\nTest body'
+		)
+		# The scheduled run sets no timeout, as before.
+		assert mock_post.call_args.kwargs['timeout'] is None
+
+	@responses.activate
+	def test_send_notification_with_title_and_timeout(self):
+		"""Test that the title and the timeout can be set for other kinds of emails."""
+		responses.add(responses.POST, 'https://api.line.me/v2/bot/message/push', json={}, status=200)
+		email_content = {'id': 'test_id', 'subject': 'S', 'from': 'F', 'body': 'B'}
+
+		with patch('src.gmail_notifier.requests.post', wraps=requests.post) as mock_post:
+			LineNotifier('test_token', 'test_user_id', timeout=30).send_notification(email_content, title='別の種類')
+
+		assert json.loads(responses.calls[0].request.body or '')['messages'][0]['text'].startswith(
+			'📧 新着メール (別の種類)\n\n'
+		)
+		assert mock_post.call_args.kwargs['timeout'] == 30
 
 
 class TestMainErrorOutput:
