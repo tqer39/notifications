@@ -7,8 +7,9 @@
 # 対象ファイルは lefthook から渡さない。lefthook の {staged_files} は名前の前後の空白を落とす。
 # scripts/select_files.py が git から NUL 区切りで一覧を読み、pre-commit と同じ規則
 # （identify の types と、files / exclude の正規表現）で選ぶ。
-# 既定はステージ済みのファイル。全ファイルを対象にするときは HOOK_ALL_FILES=1 を付ける
-# （make lefthook と CI はそうしている）。lefthook の --all-files は効かない。
+# 既定はステージ済みのファイル。全ファイルを対象にするときは
+# HOOK_ALL_FILES=1 lefthook run pre-commit --force とする（make lefthook と CI はそうしている）。
+# --force は、ステージ済みのファイルがなくてもフックを実行させる。lefthook の --all-files は効かない。
 
 # mise を有効にしていないシェルからのコミットでも、mise のツールに PATH を通す
 lefthook: mise exec -- lefthook

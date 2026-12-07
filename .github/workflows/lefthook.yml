@@ -26,11 +26,12 @@ jobs:
         with:
           version: 2026.10.24
 
-      # 対象ファイルは scripts/select_files.py が git から読む。全ファイルを対象にする
+      # 対象ファイルは scripts/select_files.py が git から読む。HOOK_ALL_FILES で全ファイルを対象にする。
+      # ステージ済みのファイルがないと lefthook は全フックを飛ばすので、--force で必ず実行する
       - name: Run lefthook
         env:
           HOOK_ALL_FILES: '1'
-        run: lefthook run pre-commit
+        run: lefthook run pre-commit --force
 
   workflow-result:
     needs: [lefthook]

@@ -85,7 +85,7 @@ quality: lint format-check type-check ## すべての品質チェックを実行
 
 lefthook: ## lefthookのpre-commitフックを全ファイルに手動実行
 	@echo "🎯 lefthookのpre-commitフックを実行中..."
-	HOOK_ALL_FILES=1 mise exec -- lefthook run pre-commit
+	HOOK_ALL_FILES=1 mise exec -- lefthook run pre-commit --force
 
 # 開発
 dev: ## 開発モードでアプリケーションを実行
