@@ -83,9 +83,9 @@ type-check: ## mypyで型チェック
 quality: lint format-check type-check ## すべての品質チェックを実行
 	@echo "✅ すべての品質チェックが完了しました"
 
-lefthook: ## lefthookのpre-commitフックを手動実行
+lefthook: ## lefthookのpre-commitフックを全ファイルに手動実行
 	@echo "🎯 lefthookのpre-commitフックを実行中..."
-	mise exec -- lefthook run pre-commit --all-files
+	HOOK_ALL_FILES=1 mise exec -- lefthook run pre-commit
 
 # 開発
 dev: ## 開発モードでアプリケーションを実行

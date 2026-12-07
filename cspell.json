@@ -107,6 +107,8 @@
     "codexcli",
     "GOBIN",
     "PKCE",
+    "ACMRTUXB",
+    "pytestmark",
     "Pipfile",
     "googleusercontent"
   ]

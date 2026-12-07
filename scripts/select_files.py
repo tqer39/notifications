@@ -4,24 +4,49 @@
 # ///
 """Run a command on the files that pre-commit would have selected.
 
-lefthook filters files by glob and MIME type, which selects a different set
-of files than pre-commit does. This script applies pre-commit's own rules
-(identify tags plus ``files`` / ``exclude`` regular expressions) so each hook
+lefthook filters files by glob and MIME type, and trims whitespace from file
+names when it builds ``{staged_files}``. Both select a different set of files
+than pre-commit does. This script reads the file list from git itself (NUL
+separated, so every name stays intact) and applies pre-commit's own rules
+(identify tags plus ``files`` / ``exclude`` regular expressions), so each hook
 in ``lefthook.yml`` sees the same files as before.
+
+By default the staged files are used, as in ``pre-commit run``. Set the
+environment variable ``HOOK_ALL_FILES=1`` to use every tracked file, as in
+``pre-commit run --all-files``.
 
 Usage:
     select_files.py [--types TAG]... [--files REGEX] [--exclude REGEX]
-        -- COMMAND [ARG]... :: [FILE]...
+        -- COMMAND [ARG]...
 """
 
 import argparse
+import os
 import re
 import subprocess
 import sys
 
 from identify import identify
 
-SEPARATOR = '::'
+# pre-commit の get_staged_files と同じフィルタ
+STAGED_FILES = ('git', 'diff', '--staged', '--name-only', '--no-ext-diff', '-z', '--diff-filter=ACMRTUXB')
+ALL_FILES = ('git', 'ls-files', '-z')
+# 1 回のコマンドに渡すファイル名の合計の上限。OS の引数長の制限より十分小さくする
+MAX_ARG_BYTES = 100_000
+
+
+def list_files(all_files: bool) -> list[str]:
+	"""Read the candidate file names from git.
+
+	Args:
+	    all_files: Use every tracked file instead of the staged files.
+
+	Returns:
+	    Paths relative to the repository root, exactly as git stores them.
+	"""
+	command = ALL_FILES if all_files else STAGED_FILES
+	output = subprocess.run(command, check=True, capture_output=True).stdout
+	return [os.fsdecode(name) for name in output.split(b'\0') if name]
 
 
 def select(filenames: list[str], types: list[str], files: str, exclude: str) -> list[str]:
@@ -46,42 +71,60 @@ def select(filenames: list[str], types: list[str], files: str, exclude: str) -> 
 		try:
 			tags = identify.tags_from_path(filename)
 		except ValueError:
-			# 削除済みなどで実体がないときは、pre-commit と同じくファイル名だけで判定する
+			# 実体がないときは、pre-commit と同じくファイル名だけで判定する
 			tags = identify.tags_from_filename(filename)
 		if required <= tags:
 			selected.append(filename)
 	return selected
 
 
+def chunks(filenames: list[str]) -> list[list[str]]:
+	"""Split file names so each command line stays under the length limit.
+
+	Args:
+	    filenames: Paths to pass to the command.
+
+	Returns:
+	    Groups of paths, each small enough for one command line.
+	"""
+	groups: list[list[str]] = [[]]
+	size = 0
+	for filename in filenames:
+		length = len(os.fsencode(filename)) + 1
+		if groups[-1] and size + length > MAX_ARG_BYTES:
+			groups.append([])
+			size = 0
+		groups[-1].append(filename)
+		size += length
+	return groups
+
+
 def main(argv: list[str]) -> int:
-	"""Filter the files after ``::`` and run the command on them.
+	"""Select the files from git and run the command on them.
 
 	Args:
 	    argv: Command-line arguments without the program name.
 
 	Returns:
-	    The exit status of the command, or 0 when no file is selected.
+	    The highest exit status of the command, or 0 when no file is selected.
 	"""
-	parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+	parser = argparse.ArgumentParser(description=(__doc__ or '').splitlines()[0])
 	# pre-commit の既定値と同じ
 	parser.add_argument('--types', action='append', default=['file'])
 	parser.add_argument('--files', default='')
 	parser.add_argument('--exclude', default='^$')
-	parser.add_argument('rest', nargs=argparse.REMAINDER)
+	parser.add_argument('command', nargs=argparse.REMAINDER)
 	args = parser.parse_args(argv)
 
-	rest = args.rest[1:] if args.rest[:1] == ['--'] else args.rest
-	if SEPARATOR not in rest:
-		parser.error(f"missing '{SEPARATOR}' between the command and the files")
-	split = rest.index(SEPARATOR)
-	command, filenames = rest[:split], rest[split + 1 :]
+	command = args.command[1:] if args.command[:1] == ['--'] else args.command
 	if not command:
 		parser.error('missing command')
 
+	filenames = list_files(os.environ.get('HOOK_ALL_FILES') == '1')
 	selected = select(filenames, args.types, args.files, args.exclude)
 	if not selected:
 		return 0
-	return subprocess.run([*command, *selected], check=False).returncode
+	return max(subprocess.run([*command, *group], check=False).returncode for group in chunks(selected))
 
 
 if __name__ == '__main__':

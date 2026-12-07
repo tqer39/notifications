@@ -26,8 +26,11 @@ jobs:
         with:
           version: 2026.10.24
 
+      # 対象ファイルは scripts/select_files.py が git から読む。全ファイルを対象にする
       - name: Run lefthook
-        run: lefthook run pre-commit --all-files
+        env:
+          HOOK_ALL_FILES: '1'
+        run: lefthook run pre-commit
 
   workflow-result:
     needs: [lefthook]
