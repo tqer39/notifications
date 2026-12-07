@@ -199,6 +199,15 @@ mise run check
 
 Generated files such as `mise.toml` and `.gitignore` are managed from `.standards/`. Do not edit them directly.
 
+### Git Hooks
+
+[lefthook](https://lefthook.dev/) runs the checks in `lefthook.yml` before each commit.
+`make setup` installs the tools with mise and registers the hook. To run every hook on all files:
+
+```bash
+make lefthook
+```
+
 ### Project Structure
 
 ```

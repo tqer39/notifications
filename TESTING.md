@@ -255,7 +255,7 @@ markers = [
 - **ruff**: Fast Python linter and formatter (replacing flake8, black, isort)
 - **mypy**: Static type checking with strict configuration
 - **pytest**: Test runner with coverage reporting
-- **pre-commit**: Automated code quality checks before commits
+- **lefthook**: Automated code quality checks before commits (`make lefthook` runs them on all files)
 
 ## Local Development Workflow
 
