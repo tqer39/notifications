@@ -18,6 +18,10 @@ Gmail (users.watch, only the label)
 - The content of a push is not used. Every push only makes the receiver search for unread emails with the label.
   It sends all of them to LINE, oldest first, and marks each one as read after it was sent.
   No database is needed, and a repeated push sends nothing twice.
+- The same email can still arrive twice in two rare cases, because nothing but the unread state is shared:
+  - LINE accepted the email, but Gmail failed to mark it as read. The error is logged, and the next push sends the email again.
+  - Two instances handled a push at the same time. Cloud Run can briefly run more instances than `--max-instances`,
+    and during a deployment the old and the new revision can both be running.
 - An email that could not be sent to LINE stays unread, and the receiver answers with 500. Pub/Sub then sends the push again.
 - The LINE message has the same form as the scheduled notification: subject, sender and the first 500 characters of the body.
   When the email has no plain text part, Gmail's own summary of the email (`snippet`) is sent as the body.
@@ -167,6 +171,7 @@ gcloud run deploy "$SERVICE" \
 
 - `--no-allow-unauthenticated` is required: the receiver itself does not check the caller.
 - `--concurrency 1` and `--max-instances 1` are required: two pushes handled at the same time could send the same email twice.
+  They make this unlikely, not impossible (see "How it works").
 - On the first deployment gcloud asks whether to create the Artifact Registry repository `cloud-run-source-deploy`. Answer yes.
 - If the build fails with a permission error, the build service account lacks `roles/run.builder`.
   See [Deploy services from source code](https://cloud.google.com/run/docs/deploying-source-code).
@@ -234,7 +239,7 @@ The LINE message should arrive within a few seconds, and the email becomes read.
 
 | Situation | What to do |
 | --- | --- |
-| A change to `src/`, `Dockerfile`, `pyproject.toml` or `uv.lock` was merged | Deploy again with the command of step 5. Nothing is deployed automatically |
+| A change to `src/`, `Dockerfile`, `pyproject.toml` or `uv.lock` was merged | Deploy again with the command of step 5. Nothing is deployed automatically. An email that arrives during the deployment may be sent twice |
 | `GOOGLE_OAUTH_TOKEN` or a LINE value was replaced | Update the GitHub Secret, add a new version with the command of step 4, deploy again (the value is read when an instance starts), then disable the old version |
 | Discord says that `Renew Gmail Watch` failed | Open the run. After fixing the cause, run the workflow by hand. There are 7 days from the last successful renewal |
 | No LINE message arrives | Check the Cloud Run log (step 8), then the last run of `Renew Gmail Watch`, then whether the email is unread and has the label |

@@ -74,9 +74,22 @@ class TestNotifyUnreadEmails:
 		assert line.send_notification.call_count == 3
 		assert gmail.mark_as_read.call_args_list == [call('m1'), call('m3')]
 
+	def test_plain_text_part_kept_as_attachment_is_sent_with_snippet(self):
+		"""Test that a text/plain part without inline data does not stop the notification."""
+		message = make_message('m1', subject='入室', snippet='要約')
+		message['payload']['parts'] = [{'mimeType': 'text/plain', 'body': {'attachmentId': 'a'}}]
+		gmail = make_gmail([message])
+		line = Mock(spec=LineNotifier)
+
+		assert notify_unread_emails(gmail, line) == 0
+
+		content = line.send_notification.call_args.args[0]
+		assert (content['subject'], content['from'], content['body']) == ('入室', 'sender@example.com', '要約')
+		assert gmail.mark_as_read.call_args_list == [call('m1')]
+
 	def test_email_that_cannot_be_read_counts_as_failed(self):
 		"""Test that an email with an unexpected layout is neither sent nor marked as read."""
-		broken = {'id': 'm1', 'payload': {'parts': [{'mimeType': 'text/plain', 'body': {'attachmentId': 'a'}}]}}
+		broken = {'id': 'm1'}
 		gmail = make_gmail([broken, make_message('m2')])
 		line = Mock(spec=LineNotifier)
 

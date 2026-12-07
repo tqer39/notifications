@@ -6,7 +6,9 @@ only triggers a search for unread emails with the label. An email is marked as r
 was sent to LINE, so no other state is needed and a repeated push sends nothing twice.
 
 Requests are handled one at a time. Cloud Run must be deployed with concurrency 1 and at most
-one instance, otherwise two pushes at the same time could send the same email twice.
+one instance, otherwise two pushes at the same time could send the same email twice. Cloud Run
+can briefly run a second instance (during a deployment, for example), so a duplicate is
+unlikely but not impossible.
 
 Cloud Run rejects unauthenticated calls (IAM), so this code does not check the caller.
 """
@@ -57,7 +59,12 @@ def notify_unread_emails(gmail: GmailNotifier, line: LineNotifier) -> int:
 	for message in messages:
 		# The email text is never printed: the logs only get the message ID and the error.
 		try:
-			content = gmail.extract_email_content(message)
+			try:
+				content = gmail.extract_email_content(message)
+			except KeyError:
+				# A text/plain part without inline data (Gmail keeps it as an attachment) makes the
+				# shared extraction fail. Read the headers only, so that the email is still notified.
+				content = gmail.extract_email_content({**message, 'payload': {**message['payload'], 'parts': []}})
 			# The layout of these emails is not known yet. When no plain text part is found
 			# (HTML only, nested parts), Gmail's own summary of the email is sent.
 			if content['body'] == NO_BODY and message.get('snippet'):

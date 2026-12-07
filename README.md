@@ -314,7 +314,7 @@ and marks it as read. The scheduled workflow above is not affected.
 |------|-------|
 | Delay from arrival to LINE | Usually a few seconds to about 15 seconds. In rare cases Gmail delays or drops a notification; a dropped one is made up for by the next push, at the latest by the daily renewal |
 | Cost | Expected to stay within the Google Cloud free tier (0 yen a month) |
-| Duplicates | Prevented in the same way as the scheduled run: only unread emails are sent, and a sent email is marked as read |
+| Duplicates | Prevented in the same way as the scheduled run: only unread emails are sent, and a sent email is marked as read. Rare exceptions are listed in the setup document |
 | LINE failure | The email stays unread and Pub/Sub sends the push again |
 | Watch renewal | The workflow `Renew Gmail Watch` calls `users.watch` once a day (a watch expires after 7 days). Every failed scheduled renewal is notified to Discord |
 | Secrets on Cloud Run | Passed from Secret Manager. They are not part of the repository or the image |
