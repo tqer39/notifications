@@ -1,0 +1,70 @@
+name: Renew Gmail Watch
+
+on:
+  schedule:
+    # Gmail の watch は 7 日で切れるので、1 日 1 回呼び直す (JST 3:23)
+    - cron: '23 18 * * *'
+  # Google Cloud 側の用意が済んだ後の最初の 1 回と、失敗後のやり直しに使う
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  renew:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      error: ${{ steps.renew.outputs.error }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          # secret を使うジョブなので、PR からも書き込めるキャッシュを復元しない
+          enable-cache: false
+
+      - name: Set up Python
+        run: uv python install 3.13
+
+      - name: Install dependencies
+        run: uv sync --frozen --no-dev
+
+      - name: Renew Gmail watch
+        id: renew
+        env:
+          GOOGLE_OAUTH_TOKEN: ${{ secrets.GOOGLE_OAUTH_TOKEN }}
+          # トピックは、GOOGLE_OAUTH_TOKEN を発行した OAuth クライアントと同じプロジェクトに置く
+          GMAIL_PUSH_TOPIC: projects/portfolio-391320/topics/gmail-rinkai-push
+        run: uv run --no-dev python -m src.gmail_watch
+
+  notify-failure:
+    needs: renew
+    # 別ジョブにして、renew がキャンセル（タイムアウトを含む）で終わったときも動かす。
+    # 手動実行は実行した本人が結果を見るので、通知の対象にしない
+    if: ${{ always() && github.event_name == 'schedule' && needs.renew.result != 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Notify to Discord on failure
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          JOB_RESULT: ${{ needs.renew.result }}
+          ERROR_SUMMARY: ${{ needs.renew.outputs.error }}
+        # 依存のインストールに失敗したときも通知できるよう、uv を使わず標準ライブラリだけで動かす
+        run: python3 -m src.gmail_watch_failure_notifier

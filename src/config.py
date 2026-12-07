@@ -3,6 +3,9 @@
 import os
 from dataclasses import dataclass
 
+# Label of the emails that are notified as soon as they arrive (Gmail push notifications).
+RINKAI_GMAIL_LABEL = 'Family/臨海セミナー入退室連絡'
+
 
 @dataclass
 class GoogleConfig:

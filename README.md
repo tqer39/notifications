@@ -11,6 +11,8 @@ A GitHub Actions workflow that monitors Gmail for specific labeled emails and se
 - **Email Management**: Marks processed emails as read to avoid duplicate notifications
 - **Error Handling**: Sends a Discord notification when scheduled runs keep failing, and when they recover
 - **Flexible Execution**: Runs at scheduled times (7:00, 12:00, 17:00 JST) or can be triggered manually
+- **Push Notifications**: Emails with "Family/臨海セミナー入退室連絡" label are sent to LINE within seconds of arrival,
+  using Gmail push notifications and Cloud Run (see [Gmail Push Notifications](#gmail-push-notifications))
 
 ## Quick Start
 
@@ -214,11 +216,15 @@ make lefthook
 notifications/
 ├── .github/workflows/       # GitHub Actions workflows
 │   ├── gmail-to-line-notification.yml
+│   ├── renew-gmail-watch.yml  # Daily renewal of the Gmail watch
 │   └── test.yml
 ├── src/                     # Source code
 │   ├── __init__.py
 │   ├── gmail_notifier.py    # Gmail and LINE notification logic
-│   └── discord_failure_notifier.py  # Failure and recovery notifications to Discord
+│   ├── discord_failure_notifier.py  # Failure and recovery notifications to Discord
+│   ├── gmail_push_receiver.py  # Cloud Run endpoint for Gmail push notifications
+│   ├── gmail_watch.py       # Renewal of the Gmail watch
+│   └── gmail_watch_failure_notifier.py  # Discord notification for a failed renewal
 ├── tests/                   # Test files
 │   ├── __init__.py
 │   ├── conftest.py
@@ -230,6 +236,7 @@ notifications/
 │   ├── test_local.py
 │   └── run_tests.sh
 ├── docs/                    # Documentation
+├── Dockerfile               # Cloud Run image of the push receiver
 ├── Makefile                 # Development tasks
 ├── pyproject.toml          # Python project configuration
 └── README.md               # This file
@@ -295,6 +302,26 @@ Re-runs are handled as follows:
 Exception: if the run history cannot be read from the GitHub API, every failed run is notified
 without the number of consecutive failures (even the first one), because staying silent is worse.
 Manual runs (`workflow_dispatch`, including sandbox mode) are neither counted nor notified.
+
+## Gmail Push Notifications
+
+Emails with the label "Family/臨海セミナー入退室連絡" do not wait for the scheduled run.
+Gmail notifies a Cloud Pub/Sub topic when such an email arrives (`users.watch`), a push subscription calls
+a Cloud Run service (`src/gmail_push_receiver.py`), and the service sends every unread email with the label to LINE
+and marks it as read. The scheduled workflow above is not affected.
+
+| Item | Value |
+|------|-------|
+| Delay from arrival to LINE | Usually a few seconds to about 15 seconds. In rare cases Gmail delays or drops a notification; a dropped one is made up for by the next push, at the latest by the daily renewal |
+| Cost | Expected to stay within the Google Cloud free tier (0 yen a month) |
+| Duplicates | Prevented in the same way as the scheduled run: only unread emails are sent, and a sent email is marked as read. Rare exceptions are listed in the setup document |
+| LINE failure | The email stays unread and Pub/Sub sends the push again |
+| Watch renewal | The workflow `Renew Gmail Watch` calls `users.watch` once a day (a watch expires after 7 days). Every failed scheduled renewal is notified to Discord |
+| Secrets on Cloud Run | Passed from Secret Manager. They are not part of the repository or the image |
+| Deployment | Manual, with `gcloud run deploy --source .` |
+
+The Google Cloud setup (APIs, Pub/Sub, service accounts, Secret Manager, Cloud Run), the cost estimate and
+the operations are described in [docs/gmail-push.md](docs/gmail-push.md).
 
 ## Monitoring
 

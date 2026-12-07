@@ -110,6 +110,13 @@
     "ACMRTUXB",
     "pytestmark",
     "Pipfile",
-    "googleusercontent"
+    "googleusercontent",
+    "artifactregistry",
+    "cloudbuild",
+    "gcloudignore",
+    "PYTHONUNBUFFERED",
+    "rinkai",
+    "secretmanager",
+    "venv"
   ]
 }
