@@ -2,6 +2,7 @@
 
 import os
 import shutil
+import signal
 import subprocess
 import sys
 from pathlib import Path
@@ -89,3 +90,26 @@ def test_all_files_uses_tracked_files(repo: Path) -> None:
 
 	assert staged.stdout == ''
 	assert tracked.stdout.strip() == repr([' notes.txt', KEY_FILE])
+
+
+def test_signal_in_one_run_fails_even_when_another_run_succeeds(tmp_path: Path) -> None:
+	"""A run killed by a signal is not hidden by another run that succeeds."""
+	git(tmp_path, 'init', '-q')
+	# 名前の合計を 1 回のコマンドに渡せる上限より大きくして、実行を 2 回に分けさせる
+	names = [f'{index:03d}-' + 'x' * 195 for index in range(590)]
+	for name in names:
+		(tmp_path / name).write_text('text\n')
+	git(tmp_path, 'add', '.')
+	# 最初のファイルを受け取った回だけ SIGTERM で終わり、ほかの回は成功する
+	command = (
+		'import signal, sys\n'
+		'print(len(sys.argv) - 1, flush=True)\n'
+		f'if {names[0]!r} in sys.argv: signal.raise_signal(signal.SIGTERM)\n'
+	)
+
+	result = select_files(tmp_path, '--', sys.executable, '-c', command)
+
+	runs = [int(count) for count in result.stdout.split()]
+	assert len(runs) == 2, result.stderr
+	assert sum(runs) == len(names)
+	assert result.returncode == 128 + signal.SIGTERM

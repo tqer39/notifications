@@ -99,6 +99,21 @@ def chunks(filenames: list[str]) -> list[list[str]]:
 	return groups
 
 
+def run(command: list[str], filenames: list[str]) -> int:
+	"""Run the command on one group of files.
+
+	Args:
+	    command: Command and its arguments.
+	    filenames: Paths to append to the command line.
+
+	Returns:
+	    The exit status. A command killed by a signal returns 128 plus the signal number.
+	"""
+	returncode = subprocess.run([*command, *filenames], check=False).returncode
+	# シグナルで終わると負の値になる。そのままでは、ほかの回の 0 と max でまとめたときに成功に見える
+	return 128 - returncode if returncode < 0 else returncode
+
+
 def main(argv: list[str]) -> int:
 	"""Select the files from git and run the command on them.
 
@@ -106,7 +121,8 @@ def main(argv: list[str]) -> int:
 	    argv: Command-line arguments without the program name.
 
 	Returns:
-	    The highest exit status of the command, or 0 when no file is selected.
+	    The highest exit status of the command runs, so one failed run fails the whole,
+	    or 0 when no file is selected.
 	"""
 	parser = argparse.ArgumentParser(description=(__doc__ or '').splitlines()[0])
 	# pre-commit の既定値と同じ
@@ -124,7 +140,7 @@ def main(argv: list[str]) -> int:
 	selected = select(filenames, args.types, args.files, args.exclude)
 	if not selected:
 		return 0
-	return max(subprocess.run([*command, *group], check=False).returncode for group in chunks(selected))
+	return max(run(command, group) for group in chunks(selected))
 
 
 if __name__ == '__main__':
