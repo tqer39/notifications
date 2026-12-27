@@ -102,7 +102,7 @@ pre-commit:
       run: >-
         uv run --script scripts/select_files.py
         --files 'renovate.json'
-        -- npx --yes --package=renovate@43.128.0 -- renovate-config-validator
+        -- npx --yes --package=renovate@45.32.0 -- renovate-config-validator
 
     # ── フォーマッタ系 ──
     # dev-standards が JSON 形式で生成する宣言（.standards/repository.yml）を整形し直さない
